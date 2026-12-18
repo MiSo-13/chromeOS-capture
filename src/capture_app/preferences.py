@@ -21,6 +21,7 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.watch = QLineEdit(settings.watch_directory)
+        self.watch.setToolTip("ChromeOS 파일 앱에서 Linux와 공유한 캡처 전용 폴더")
         self.save = QLineEdit(settings.save_directory)
         form.addRow("캡처 전용 폴더", self._folder_row(self.watch))
         form.addRow("기본 저장 폴더", self._folder_row(self.save))
@@ -65,12 +66,18 @@ class SettingsDialog(QDialog):
         return row
 
     def _browse(self, field):
-        path = QFileDialog.getExistingDirectory(self, "폴더 선택", field.text() or str(Path.home()))
+        shared = Path("/mnt/chromeos/MyFiles")
+        default = shared if field is self.watch and shared.is_dir() else Path.home()
+        path = QFileDialog.getExistingDirectory(self, "폴더 선택", field.text() or str(default))
         if path:
             field.setText(str(Path(path).resolve()))
 
     def accept(self):
         watch, save = self.watch.text(), self.save.text()
+        # 연결이 끊긴 기존 폴더를 유지하더라도 다른 환경 설정은 변경할 수 있습니다.
+        if watch and watch != self.original.watch_directory and not Path(watch).is_dir():
+            QMessageBox.warning(self, "설정 확인", "캡처 폴더에 접근할 수 없습니다. Linux 공유 상태를 확인하세요.")
+            return
         if watch and save and Path(watch).resolve() == Path(save).resolve():
             QMessageBox.warning(self, "설정 확인", "캡처 폴더와 저장 폴더를 분리하세요.")
             return
