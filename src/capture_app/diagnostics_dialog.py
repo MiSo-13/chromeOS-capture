@@ -83,7 +83,10 @@ class DiagnosticsDialog(QDialog):
 
     def verify_sample(self):
         # 사용자가 직접 확인을 눌렀을 때만 클립보드 이미지를 읽습니다.
-        matched = matches_sample(QApplication.clipboard().image())
+        try:
+            matched = matches_sample(QApplication.clipboard().image())
+        except MemoryError:
+            matched = False
         self.clipboard_state = "샘플 픽셀 일치" if matched else "샘플 불일치 또는 이미지 없음"
         event("diagnostics.sample_matched" if matched else "diagnostics.sample_mismatch")
         self.refresh()

@@ -22,3 +22,16 @@ def test_diagnostic_report_and_logs_exclude_private_values(tmp_path, monkeypatch
         assert secret not in (logs / "capture.log").read_text(encoding="utf-8")
     finally:
         close_logging()
+
+
+def test_diagnostic_sample_is_synthetic_and_detects_changes():
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QApplication
+    from capture_app.diagnostics_dialog import matches_sample, sample_image
+
+    app = QApplication.instance() or QApplication([])
+    image = sample_image()
+    assert matches_sample(image)
+    image.setPixelColor(8, 8, QColor("black"))
+    assert not matches_sample(image)
+    assert app is not None

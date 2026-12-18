@@ -103,10 +103,15 @@ def main(argv: list[str] | None = None) -> int:
         event("app.start_failed")
         print(f"프로그램 실행 실패: {exc}", file=sys.stderr)
         return 1
+    except Exception:
+        event("app.unhandled_exception")
+        raise
     finally:
         sys.excepthook = previous_hook
-        instance.close()
-        close_logging()
+        try:
+            instance.close()
+        finally:
+            close_logging()
 
 
 if __name__ == "__main__":

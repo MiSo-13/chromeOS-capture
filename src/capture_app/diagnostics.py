@@ -43,6 +43,8 @@ def input_method(name: str) -> str:
 
 def environment_report(settings: Settings | None = None, *, gui=False) -> str:
     settings = settings if settings is not None else load_settings()
+    requested = os.environ.get("QT_QPA_PLATFORM", "")
+    backend_hint = requested if requested in {"xcb", "wayland", "wayland-egl", "offscreen", "minimal"} else ("기타 설정" if requested else "자동 선택")
     lines = [
         "ChromeOS Capture 환경 진단",
         f"앱 버전: {__version__}",
@@ -52,6 +54,8 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
         f"배포 실행 파일: {present(bool(getattr(sys, 'frozen', False)))}",
         f"X11 DISPLAY: {present(bool(os.environ.get('DISPLAY')))}",
         f"Wayland 환경 변수: {present(bool(os.environ.get('WAYLAND_DISPLAY')))}",
+        f"Qt 플랫폼 설정: {backend_hint}",
+        f"D-Bus 세션 환경 변수: {present(bool(os.environ.get('DBUS_SESSION_BUS_ADDRESS')))}",
         f"IBus 실행 파일: {present(bool(shutil.which('ibus')))}",
         f"QT_IM_MODULE: {input_method('QT_IM_MODULE')}",
         f"XMODIFIERS: {input_method('XMODIFIERS')}",
@@ -68,6 +72,7 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
         from PyQt6.QtCore import PYQT_VERSION_STR, QLibraryInfo, qVersion
         lines.extend([f"PyQt: {PYQT_VERSION_STR}", f"Qt: {qVersion()}"])
         plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+        lines.append(f"Qt X11 플러그인 파일: {present((plugins / 'platforms/libqxcb.so').is_file())}")
         lines.append(f"Qt IBus 플러그인 파일: {present((plugins / 'platforminputcontexts/libibusplatforminputcontextplugin.so').is_file())}")
     except (ImportError, OSError):
         lines.append("Qt 모듈: 불러오기 실패")
