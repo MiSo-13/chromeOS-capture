@@ -74,7 +74,8 @@ class SettingsDialog(QDialog):
 
     def accept(self):
         watch, save = self.watch.text(), self.save.text()
-        if watch and not Path(watch).is_dir():
+        # 연결이 끊긴 기존 폴더를 유지하더라도 다른 환경 설정은 변경할 수 있습니다.
+        if watch and watch != self.original.watch_directory and not Path(watch).is_dir():
             QMessageBox.warning(self, "설정 확인", "캡처 폴더에 접근할 수 없습니다. Linux 공유 상태를 확인하세요.")
             return
         if watch and save and Path(watch).resolve() == Path(save).resolve():

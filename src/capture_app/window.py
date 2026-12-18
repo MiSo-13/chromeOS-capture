@@ -382,7 +382,10 @@ class MainWindow(QMainWindow):
         if not self.settings.watch_directory:
             self._update_watch_status()
             return
-        self._connect_watcher()
+        try:
+            self._connect_watcher()
+        except OSError as exc:
+            self.watch_error = str(exc)
         self._update_watch_status()
         self.timer.start()
 
@@ -419,7 +422,8 @@ class MainWindow(QMainWindow):
         else:
             count = self.watcher.skipped_count if self.watcher is not None else 0
             label = f"캡처 감지 · 읽기 실패 {count}개" if count else "캡처 감지 중"
-            hint = "ChromeOS 기본 캡처 단축키를 사용하세요."
+            hint = ("읽기 실패 파일은 유지됩니다. 설정 메뉴에서 다시 시도할 수 있습니다."
+                    if count else "ChromeOS 기본 캡처 단축키를 사용하세요.")
         self.watch_label.setText(label)
         self.watch_label.setToolTip(self.watch_error or self.settings.watch_directory or hint)
         self.setup_hint.setText(hint)
@@ -427,6 +431,7 @@ class MainWindow(QMainWindow):
     def retry_capture(self):
         if self.watcher is not None:
             self.watcher.retry_failed()
+        self._update_watch_status()
         self.poll()
         if self.settings.watch_directory:
             self.confirm_timer.start()
@@ -544,8 +549,6 @@ class MainWindow(QMainWindow):
             if self.dirty and not manual:
                 self.statusBar().showMessage("새 캡처 대기 중: 저장하거나 다음 캡처 버튼을 선택하세요.")
                 return
-            if manual and not self._confirm_replace():
-                return
             # 손상된 파일 하나가 뒤의 정상 캡처를 막지 않도록 개별적으로 처리합니다.
             for path, value in ready:
                 try:
@@ -563,6 +566,11 @@ class MainWindow(QMainWindow):
                     continue
                 break
             else:
+                return
+            # 읽을 수 있는 캡처가 확인된 뒤에만 현재 편집의 저장 여부를 묻습니다.
+            if manual and not self._confirm_replace():
+                return
+            if signature(path) != value:
                 return
             if self._load(image):
                 self.watcher.acknowledge(path, value)
