@@ -1,0 +1,180 @@
+"""주석 모델 및 원본 픽셀 합성 엔진을 관리합니다."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from math import hypot
+
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
+
+
+@dataclass(frozen=True)
+class Annotation:
+    tool: str
+    points: tuple[QPointF, ...]
+    color: str
+    width: int
+    text: str = ""
+    font_size: int = 18
+    fill: bool = False
+    opacity: int = 100
+    effect_strength: int = 20
+
+
+EFFECT_TOOLS = frozenset({"mosaic", "blur", "redact"})
+
+
+def paint_annotation(painter: QPainter, item: Annotation) -> None:
+    painter.save()
+    color = QColor(item.color)
+    color.setAlpha(round(255 * item.opacity / 100 * (0.35 if item.tool == "highlighter" else 1)))
+    pen = QPen(color, item.width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if item.fill and item.tool in ("rectangle", "ellipse"):
+        painter.setBrush(color)
+    start, end = item.points[0], item.points[-1]
+    rect = QRectF(start, end).normalized()
+    if item.tool == "rectangle":
+        painter.drawRect(rect)
+    elif item.tool == "ellipse":
+        painter.drawEllipse(rect)
+    elif item.tool in ("line", "arrow"):
+        painter.drawLine(start, end)
+        if item.tool == "arrow":
+            dx, dy = end.x() - start.x(), end.y() - start.y()
+            length = hypot(dx, dy)
+            if length > 0:
+                ux, uy = dx / length, dy / length
+                size = min(length, max(12, item.width * 4))
+                left = QPointF(end.x() - size * ux - size * 0.45 * uy,
+                               end.y() - size * uy + size * 0.45 * ux)
+                right = QPointF(end.x() - size * ux + size * 0.45 * uy,
+                                end.y() - size * uy - size * 0.45 * ux)
+                painter.drawPolyline(QPolygonF([left, end, right]))
+    elif item.tool == "number":
+        bounds = annotation_bounds(item)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(bounds)
+        font = QFont()
+        font.setPixelSize(item.font_size)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor("black") if color.lightness() > 155 else QColor("white"))
+        painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter.value, item.text)
+    elif item.tool == "text":
+        font = QFont()
+        font.setPixelSize(item.font_size)
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        for index, line in enumerate(item.text.splitlines()):
+            painter.drawText(start + QPointF(0, metrics.ascent() + index * metrics.lineSpacing()), line)
+    elif len(item.points) == 1:
+        painter.drawPoint(start)
+    else:
+        painter.drawPolyline(QPolygonF(list(item.points)))
+    painter.restore()
+
+
+def annotation_bounds(item: Annotation) -> QRectF:
+    """텍스트의 실제 글꼴 크기와 도형의 좌표를 사용합니다."""
+    if item.tool == "number":
+        font = QFont()
+        font.setPixelSize(item.font_size)
+        font.setBold(True)
+        metrics = QFontMetricsF(font)
+        diameter = max(metrics.height(), metrics.horizontalAdvance(item.text)) + 10
+        center = item.points[0]
+        return QRectF(center.x() - diameter / 2, center.y() - diameter / 2,
+                      diameter, diameter)
+    if item.tool == "text":
+        font = QFont()
+        font.setPixelSize(item.font_size)
+        metrics = QFontMetricsF(font)
+        lines = item.text.splitlines() or [""]
+        return QRectF(item.points[0].x(), item.points[0].y(),
+                      max(1.0, max(metrics.horizontalAdvance(line) for line in lines)),
+                      metrics.height() + (len(lines) - 1) * metrics.lineSpacing())
+    xs = [point.x() for point in item.points]
+    ys = [point.y() for point in item.points]
+    return QRectF(QPointF(min(xs), min(ys)), QPointF(max(xs), max(ys)))
+
+
+def move_annotation(item: Annotation, delta: QPointF) -> Annotation:
+    return replace(item, points=tuple(point + delta for point in item.points))
+
+
+def resize_annotation(item: Annotation, end: QPointF) -> Annotation:
+    """영역 도구의 왼쪽 위를 고정하고 오른쪽 아래를 이동합니다."""
+    bounds = annotation_bounds(item)
+    start = bounds.topLeft()
+    target = QPointF(max(start.x() + 1, end.x()), max(start.y() + 1, end.y()))
+    return replace(item, points=(start, target))
+
+
+def effect_region(item: Annotation, image: QImage) -> QRect:
+    return annotation_bounds(item).toAlignedRect().intersected(image.rect())
+
+
+def apply_effect(image: QImage, item: Annotation) -> None:
+    """합성된 픽셀을 처리하며 가리기 도구는 항상 불투명하게 덮습니다."""
+    region = effect_region(item, image)
+    if region.isEmpty():
+        return
+    patch = None
+    if item.tool != "redact":
+        size = max(8, min(64, item.effect_strength))
+        width = max(1, (region.width() + size - 1) // size)
+        height = max(1, (region.height() + size - 1) // size)
+        mode = (Qt.TransformationMode.FastTransformation if item.tool == "mosaic"
+                else Qt.TransformationMode.SmoothTransformation)
+        patch = image.copy(region).scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                         Qt.TransformationMode.SmoothTransformation)
+        patch = patch.scaled(region.size(), Qt.AspectRatioMode.IgnoreAspectRatio, mode)
+    painter = QPainter(image)
+    try:
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        if patch is None:
+            painter.fillRect(region, QColor("black"))
+        else:
+            painter.drawImage(region.topLeft(), patch)
+    finally:
+        painter.end()
+
+
+def render_image(source: QImage, annotations: list[Annotation]) -> QImage:
+    if source.isNull():
+        return QImage()
+    # 원본 메타데이터나 편집 객체를 결과 파일에 포함하지 않고 픽셀만 합성합니다.
+    image = QImage(source.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    if image.isNull():
+        raise MemoryError("합성 이미지 메모리를 할당하지 못했습니다.")
+    painter = QPainter(image)
+    try:
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.drawImage(QRectF(image.rect()), source, QRectF(source.rect()))
+    finally:
+        painter.end()
+    # 효과는 앞서 그린 주석까지 포함한 픽셀을 대상으로 순서대로 적용합니다.
+    painter = QPainter()
+    try:
+        for annotation in annotations:
+            if annotation.tool in EFFECT_TOOLS:
+                if painter.isActive():
+                    painter.end()
+                apply_effect(image, annotation)
+            else:
+                if not painter.isActive():
+                    painter.begin(image)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+                paint_annotation(painter, annotation)
+    finally:
+        if painter.isActive():
+            painter.end()
+    return image
+

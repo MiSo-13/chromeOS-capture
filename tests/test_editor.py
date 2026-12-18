@@ -146,3 +146,30 @@ def test_auto_save_preserves_capture_on_failure(tmp_path, monkeypatch):
     finally:
         window.close()
     assert app is not None
+
+
+def test_composite_cache_and_shared_result():
+    app = QApplication.instance() or QApplication([])
+    canvas = Canvas()
+    source = QImage(100, 80, QImage.Format.Format_RGB32)
+    source.fill(QColor("white"))
+    canvas.set_image(source)
+    source.fill(QColor("blue"))
+    assert canvas.source.pixelColor(0, 0) == QColor("white")
+    canvas._append(Annotation("redact", (QPointF(10, 10), QPointF(50, 50)), "#ff0000", 2))
+    cached = canvas.composite()
+    result = canvas.result()
+    assert result.cacheKey() == cached.cacheKey()
+    result.fill(QColor("green"))
+    assert canvas.result().pixelColor(20, 20) == QColor("black")
+    canvas.crop_to(QRectF(10, 10, 30, 30))
+    assert canvas.composite() is cached
+    assert canvas.result().size().width() == 30
+    canvas.undo()
+    assert canvas.composite() is cached
+    canvas.undo()
+    assert not canvas.has_effects
+    assert canvas.composite() is not cached
+    assert canvas.result().pixelColor(20, 20) == QColor("white")
+    canvas.close()
+    assert app is not None
