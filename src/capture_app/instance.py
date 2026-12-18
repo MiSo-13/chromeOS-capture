@@ -34,6 +34,8 @@ class SingleInstance(QObject):
         self.server.newConnection.connect(self._accept)
 
     def start(self) -> bool:
+        if self.lock_fd is not None:
+            return True
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = self.directory.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -65,7 +67,8 @@ class SingleInstance(QObject):
         while time.monotonic() < deadline:
             socket = QLocalSocket()
             socket.connectToServer(self.socket_path)
-            if socket.waitForConnected(100):
+            if (socket.state() == QLocalSocket.LocalSocketState.ConnectedState
+                    or socket.waitForConnected(100)):
                 socket.abort()
                 return True
             socket.abort()

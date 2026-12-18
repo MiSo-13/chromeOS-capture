@@ -462,7 +462,11 @@ class MainWindow(QMainWindow):
             return
         if QApplication.activeModalWidget() is not None:
             return
-        self._connect_watcher()
+        try:
+            self._connect_watcher()
+        except OSError as exc:
+            self.statusBar().showMessage(f"캡처 폴더 접근 실패: {exc}")
+            return
         if self.watcher is None:
             if manual and not self.settings.watch_directory:
                 self.statusBar().showMessage("먼저 캡처 폴더를 지정하세요.", 3000)
