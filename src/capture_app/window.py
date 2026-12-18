@@ -21,14 +21,15 @@ class MainWindow(QMainWindow):
         self.settings = load_settings()
         self.watcher = None
         self.dirty = False
-        self.saved_annotations = []
         self.canvas = Canvas()
+        self.saved_state = self.canvas.state()
         self.canvas.tool = self.settings.last_tool
         self.canvas.color = self.settings.stroke_color
         self.canvas.stroke_width = self.settings.stroke_width
         self.canvas.font_size = self.settings.font_size
         self.canvas.fill = self.settings.fill
         self.canvas.opacity = self.settings.opacity
+        self.canvas.effect_strength = self.settings.effect_strength
         self.canvas.changed.connect(self._changed)
         self.setCentralWidget(self.canvas)
         self.setWindowTitle("ChromeOS Capture")
@@ -76,17 +77,23 @@ class MainWindow(QMainWindow):
         group.setExclusive(True)
         for name, key in (("선택", "select"), ("펜", "pen"), ("형광펜", "highlighter"),
                           ("사각형", "rectangle"), ("타원", "ellipse"), ("직선", "line"),
-                          ("화살표", "arrow"), ("텍스트", "text")):
+                          ("화살표", "arrow"), ("텍스트", "text"), ("번호", "number"),
+                          ("자르기", "crop"), ("모자이크", "mosaic"), ("블러", "blur"),
+                          ("검은색 가리기", "redact")):
             action = self._action(tools, name, lambda checked, k=key: self.change_tool(k))
             action.setCheckable(True)
             group.addAction(action)
             action.setChecked(key == self.canvas.tool)
-        self._action(tools, "텍스트 수정", self.canvas.edit_text)
-        self._action(tools, "삭제", self.canvas.delete_selected, "Delete")
-        self._action(tools, "실행 취소", self.canvas.undo, "Ctrl+Z")
-        self._action(tools, "다시 실행", self.canvas.redo, "Ctrl+Y")
-        self._action(tools, "화면 맞춤", self.canvas.fit_image)
-        self._action(tools, "작업 취소", self.canvas.cancel_gesture, "Esc")
+        self.addToolBarBreak()
+        edit = QToolBar("편집 명령", self)
+        edit.setMovable(False)
+        self.addToolBar(edit)
+        self._action(edit, "텍스트 수정", self.canvas.edit_text)
+        self._action(edit, "삭제", self.canvas.delete_selected, "Delete")
+        self._action(edit, "실행 취소", self.canvas.undo, "Ctrl+Z")
+        self._action(edit, "다시 실행", self.canvas.redo, "Ctrl+Y")
+        self._action(edit, "화면 맞춤", self.canvas.fit_image)
+        self._action(edit, "작업 취소", self.canvas.cancel_gesture, "Esc")
 
         self.addToolBarBreak()
         style = QToolBar("도구 속성", self)
@@ -119,23 +126,34 @@ class MainWindow(QMainWindow):
         style.addWidget(self.opacity_spin)
         self.fill_action = self._action(style, "채우기", lambda checked: self.change_style("fill", checked))
         self.fill_action.setCheckable(True)
+        style.addWidget(QLabel(" 효과 강도 "))
+        self.effect_spin = QSpinBox()
+        self.effect_spin.setRange(8, 64)
+        self.effect_spin.setToolTip("모자이크/블러 처리 단위 (픽셀)")
+        self.effect_spin.valueChanged.connect(lambda value: self.change_style("effect_strength", value))
+        style.addWidget(self.effect_spin)
 
     def change_tool(self, tool):
         self.canvas.set_tool(tool)
         self.settings.last_tool = tool
+        if tool in ("mosaic", "blur"):
+            self.statusBar().showMessage("민감 정보는 모자이크/블러 대신 검은색 가리기를 사용하세요.", 8000)
+        elif tool == "crop":
+            self.statusBar().showMessage("남길 영역을 드래그하세요. Ctrl+Z로 자르기를 취소할 수 있습니다.", 8000)
 
     def _sync_controls(self):
         item = self.canvas.selected_item()
         width = item.width if item else self.canvas.stroke_width
         if item and item.tool == "highlighter":
             width = max(1, round(width / 4))
-        controls = (self.width_spin, self.font_spin, self.opacity_spin, self.fill_action)
+        controls = (self.width_spin, self.font_spin, self.opacity_spin, self.fill_action, self.effect_spin)
         # 선택 전환은 속성 변경이나 실행 취소 이력을 만들지 않습니다.
         blockers = [QSignalBlocker(control) for control in controls]
         self.width_spin.setValue(width)
         self.font_spin.setValue(item.font_size if item else self.canvas.font_size)
         self.opacity_spin.setValue(item.opacity if item else self.canvas.opacity)
         self.fill_action.setChecked(item.fill if item else self.canvas.fill)
+        self.effect_spin.setValue(item.effect_strength if item else self.canvas.effect_strength)
         del blockers
         self._show_color(item.color if item else self.canvas.color)
 
@@ -163,7 +181,7 @@ class MainWindow(QMainWindow):
         self.canvas.replace_selected(**{name: value})
 
     def _changed(self):
-        self.dirty = self.canvas.annotations != self.saved_annotations
+        self.dirty = self.canvas.state() != self.saved_state
         self.setWindowTitle("ChromeOS Capture" + (" *" if self.dirty else ""))
 
     def _persist(self):
@@ -240,8 +258,9 @@ class MainWindow(QMainWindow):
     def _load(self, image):
         if image.isNull():
             return False
-        self.saved_annotations = []
         self.canvas.set_image(image)
+        self.saved_state = self.canvas.state()
+        self._changed()
         self.statusBar().showMessage(f"{image.width()} × {image.height()} px")
         return True
 
@@ -256,8 +275,14 @@ class MainWindow(QMainWindow):
         if self._confirm_replace() and not self._load(QApplication.clipboard().image()):
             QMessageBox.information(self, "붙여넣기", "클립보드에 이미지가 없습니다.")
 
+    def _can_export(self):
+        if self.canvas.preview is not None or self.canvas.drag_index is not None:
+            self.statusBar().showMessage("편집 중인 드래그를 완료한 후 복사 또는 저장하세요.", 4000)
+            return False
+        return not self.canvas.source.isNull()
+
     def copy_image(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         QApplication.clipboard().setImage(self.canvas.result())
         self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
@@ -308,7 +333,7 @@ class MainWindow(QMainWindow):
             self.change_color(color.name())
 
     def save_image(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         if not self.settings.save_directory and not self.choose_save_directory():
             return
@@ -321,7 +346,7 @@ class MainWindow(QMainWindow):
         self._export(next_filename(directory))
 
     def save_as(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         directory = Path(self.settings.save_directory or Path.home())
         filename, _ = QFileDialog.getSaveFileName(self, "다른 이름으로 저장",
@@ -343,7 +368,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, "저장 실패", str(exc))
             return
-        self.saved_annotations = self.canvas.annotations.copy()
+        self.saved_state = self.canvas.state()
         self._changed()
         self.settings.save_directory = str(path.parent)
         self._persist()

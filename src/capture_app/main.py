@@ -22,15 +22,23 @@ def smoke_test(app) -> int:
             try:
                 image = QImage(32, 24, QImage.Format.Format_RGB32)
                 image.fill(QColor("white"))
-                window.canvas.set_image(image)
+                # 일반 이미지 가져오기 경로를 사용해 저장 기준 상태도 함께 초기화합니다.
+                if not window._load(image) or window.dirty:
+                    raise RuntimeError("테스트 이미지 초기 상태가 올바르지 않습니다.")
                 window.show()
                 app.processEvents()
                 if window.canvas.result().size() != image.size():
                     raise RuntimeError("이미지 렌더링 크기가 일치하지 않습니다.")
-                print("실행 검사 통과")
+                if window.dirty:
+                    raise RuntimeError("테스트 이미지가 변경된 상태입니다.")
+                if not window.close():
+                    raise RuntimeError("테스트 창을 닫지 못했습니다.")
+                print("실행 검사 통과", flush=True)
             finally:
+                # 검사 실패 시에도 확인 대화상자를 호출하지 않고 정리합니다.
                 window.timer.stop()
-                window.close()
+                window.hide()
+                window.deleteLater()
     finally:
         if previous_config is None:
             os.environ.pop("XDG_CONFIG_HOME", None)

@@ -21,6 +21,10 @@ on:
       - 'pyproject.toml'
       - '.github/workflows/chromeos-release.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -36,6 +40,7 @@ jobs:
           - os: ubuntu-22.04-arm
             arch: arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -69,7 +74,7 @@ jobs:
           test -f /usr/share/icons/hicolor/scalable/apps/chromeos-capture.svg
           VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"
           test "$(chromeos-capture --version)" = "${VERSION}"
-          chromeos-capture --smoke-test
+          timeout --kill-after=5s 30s chromeos-capture --smoke-test
       - uses: actions/upload-artifact@v4
         with:
           name: chromeos-capture-${{ matrix.arch }}

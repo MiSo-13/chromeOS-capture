@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from PyQt6.QtCore import QPointF
+from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication
 
@@ -69,5 +69,40 @@ def test_object_edit_history_and_clean_export():
     assert not canvas.annotations
     canvas.undo()
     assert canvas.annotations[0] == resized
+    canvas.close()
+    assert app is not None
+
+
+def test_crop_effects_and_numbering_history():
+    app = QApplication.instance() or QApplication([])
+    canvas = Canvas()
+    source = QImage(80, 60, QImage.Format.Format_RGB32)
+    source.fill(QColor("white"))
+    for x in range(10, 50, 2):
+        for y in range(10, 40):
+            source.setPixelColor(x, y, QColor("red"))
+    canvas.set_image(source)
+    points = (QPointF(10, 10), QPointF(50, 40))
+    for tool in ("mosaic", "blur"):
+        result = render_image(source, [Annotation(tool, points, "#ff0000", 2)])
+        assert result.pixelColor(10, 20) != source.pixelColor(10, 20)
+        assert result.pixelColor(5, 5) == QColor("white")
+    canvas._append(Annotation("redact", points, "#ff0000", 2, opacity=10))
+    assert canvas.result().pixelColor(10, 20) == QColor("black")
+    assert canvas.result().pixelColor(49, 39) == QColor("black")
+    assert source.pixelColor(10, 20) == QColor("red")
+
+    canvas.set_tool("number")
+    canvas.add_number(QPointF(55, 15))
+    canvas.add_number(QPointF(65, 40))
+    assert [item.text for item in canvas.annotations[1:]] == ["1", "2"]
+    canvas.crop_to(QRectF(10, 10, 40, 30))
+    assert canvas.result().width() == 40
+    assert canvas.result().height() == 30
+    assert canvas.result().pixelColor(0, 0) == QColor("black")
+    canvas.undo()
+    assert canvas.result().size() == source.size()
+    canvas.redo()
+    assert canvas.result().width() == 40
     canvas.close()
     assert app is not None
