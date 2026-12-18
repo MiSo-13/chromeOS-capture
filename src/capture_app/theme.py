@@ -34,6 +34,7 @@ def theme_palette(system: QPalette, theme: str) -> QPalette:
 
 # 외부 아이콘 테마에 의존하지 않는 24px 벡터 도구 아이콘입니다.
 PATHS = {
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.8 2.4c-1 .7-1.8 1.2-1.8 2.6m0 3h.01"/>',
     "capture": '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
     "next": '<path d="M5 5l10 7-10 7zM19 5v14"/>',
     "open": '<path d="M3 7V5h7l2 3h9v11H3zM3 19l4-9h14"/>',

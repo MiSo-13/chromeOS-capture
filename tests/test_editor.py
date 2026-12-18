@@ -173,3 +173,20 @@ def test_composite_cache_and_shared_result():
     assert canvas.result().pixelColor(20, 20) == QColor("white")
     canvas.close()
     assert app is not None
+
+
+def test_empty_page_buttons_have_uniform_size(tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QPushButton
+    from capture_app.window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    window = MainWindow()
+    try:
+        buttons = window.pages.widget(0).findChildren(QPushButton)
+        assert len(buttons) == 4
+        assert len({(button.width(), button.height()) for button in buttons}) == 1
+        assert buttons[0].text() == "캡처 사용법"
+    finally:
+        window.close()
+    assert app is not None
