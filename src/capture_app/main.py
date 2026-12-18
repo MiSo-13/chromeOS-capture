@@ -68,9 +68,25 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.smoke_test:
         return smoke_test(app)
-    window = MainWindow()
-    window.show()
-    return app.exec()
+    from capture_app.instance import SingleInstance
+
+    instance = SingleInstance()
+    try:
+        if not instance.start():
+            if instance.notify_existing():
+                return 0
+            print("기존 실행 중인 프로그램에 연결하지 못했습니다.", file=sys.stderr)
+            return 1
+        window = MainWindow()
+        window.enable_system_integration()
+        instance.activated.connect(window.activate_editor)
+        window.show()
+        return app.exec()
+    except OSError as exc:
+        print(f"프로그램 실행 실패: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        instance.close()
 
 
 if __name__ == "__main__":
