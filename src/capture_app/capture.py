@@ -1,6 +1,8 @@
 """ChromeOS 공유 폴더에서 새 이미지의 쓰기 완료를 확인합니다."""
 
+import os
 from pathlib import Path
+from stat import S_ISREG
 
 Signature = tuple[int, int, int]
 
@@ -18,14 +20,17 @@ class CaptureWatcher:
 
     def _scan(self) -> dict[Path, Signature]:
         result = {}
-        for path in self.directory.iterdir():
-            if path.suffix.lower() != ".png" or path.is_symlink():
-                continue
-            try:
-                if path.is_file():
-                    result[path] = signature(path)
-            except OSError:
-                continue
+        # scandir의 메타데이터를 재사용하여 PNG마다 중복 stat 호출을 피합니다.
+        with os.scandir(self.directory) as entries:
+            for entry in entries:
+                if not entry.name.lower().endswith(".png"):
+                    continue
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                    if S_ISREG(info.st_mode):
+                        result[Path(entry.path)] = info.st_ino, info.st_size, info.st_mtime_ns
+                except OSError:
+                    continue
         return result
 
     def ready(self) -> list[tuple[Path, Signature]]:

@@ -24,6 +24,7 @@ class Settings:
     theme: str = "system"
     auto_copy: bool = True
     auto_save: bool = False
+    keep_running: bool = False
 
 
 def settings_path() -> Path:

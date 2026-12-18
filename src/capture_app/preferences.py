@@ -38,6 +38,9 @@ class SettingsDialog(QDialog):
         form.addRow("캡처 동작", self.auto_copy)
         form.addRow("", self.auto_save)
         form.addRow("", self.cleanup)
+        self.keep_running = QCheckBox("창을 닫아도 백그라운드에서 캡처 감지")
+        self.keep_running.setChecked(settings.keep_running)
+        form.addRow("실행 동작", self.keep_running)
         layout.addLayout(form)
         note = QLabel("자동 저장은 편집 전 캡처에만 적용됩니다. 민감 정보가 포함된 원본도 저장될 수 있습니다. 편집한 이미지는 직접 복사하거나 저장하세요.")
         note.setWordWrap(True)
@@ -91,5 +94,6 @@ class SettingsDialog(QDialog):
             self.original, watch_directory=watch, save_directory=save,
             cleanup_imported=cleanup, theme=self.theme.currentData(),
             auto_copy=self.auto_copy.isChecked(), auto_save=self.auto_save.isChecked(),
+            keep_running=self.keep_running.isChecked(),
         )
         super().accept()

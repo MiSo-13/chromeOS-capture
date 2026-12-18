@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QSignalBlocker, QTimer, Qt
+from PyQt6.QtCore import QFileSystemWatcher, QSignalBlocker, QTimer, Qt
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
-    QDialog, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QToolBar, QToolButton,
+    QDialog, QMenu, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QSystemTrayIcon, QToolBar, QToolButton,
     QVBoxLayout, QWidget,
 )
 
@@ -23,6 +23,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.watcher = None
+        self.system_integration = False
+        self.exiting = False
+        self.tray = None
         self.dirty = False
         self.canvas = Canvas()
         self.saved_state = self.canvas.state()
@@ -49,9 +52,20 @@ class MainWindow(QMainWindow):
         self.canvas.set_tool(self.settings.last_tool)
         self._apply_theme()
         self._changed()
+        # 공유 파일 시스템에서 이벤트가 누락될 수 있어 저빈도 폴링을 함께 유지합니다.
+        self.directory_watcher = QFileSystemWatcher(self)
+        self.directory_watcher.directoryChanged.connect(self._directory_changed)
         self.timer = QTimer(self)
+        self.timer.setInterval(2500)
         self.timer.timeout.connect(self.poll)
-        self.timer.start(500)
+        self.settle_timer = QTimer(self)
+        self.settle_timer.setSingleShot(True)
+        self.settle_timer.setInterval(350)
+        self.settle_timer.timeout.connect(self._settle_poll)
+        self.confirm_timer = QTimer(self)
+        self.confirm_timer.setSingleShot(True)
+        self.confirm_timer.setInterval(500)
+        self.confirm_timer.timeout.connect(self.poll)
         self._start_watcher()
         self.statusBar().showMessage("ChromeOS 캡처: Ctrl + Shift + 창 표시 키 / 이미지 붙여넣기: Ctrl+V")
 
@@ -110,6 +124,8 @@ class MainWindow(QMainWindow):
         self._action(toolbar, "설정", self.open_settings, "Ctrl+,", "settings")
         menu = self.menuBar().addMenu("설정")
         self._action(menu, "환경 설정", self.open_settings)
+        menu.addSeparator()
+        self._action(menu, "프로그램 종료", self.quit_application, "Ctrl+Q")
 
         self.addToolBarBreak()
         tools = self._toolbar("편집")
@@ -197,6 +213,7 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         if previous != self.settings.watch_directory or self.watcher is None:
             self._start_watcher()
+        self._sync_tray()
 
     def change_tool(self, tool):
         self.canvas.set_tool(tool)
@@ -283,14 +300,99 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, "설정 저장 실패", str(exc))
 
+    def enable_system_integration(self):
+        self.system_integration = True
+        QApplication.instance().setQuitOnLastWindowClosed(False)
+        self._sync_tray()
+
+    def _sync_tray(self):
+        if not self.system_integration:
+            return
+        if not self.settings.keep_running or not QSystemTrayIcon.isSystemTrayAvailable():
+            if self.tray is not None:
+                self.tray.hide()
+            return
+        if self.tray is None:
+            icon = self.windowIcon()
+            if icon.isNull():
+                icon = tool_icon("capture", QColor("#4285f4"))
+            self.tray = QSystemTrayIcon(icon, self)
+            self.tray.setToolTip("ChromeOS Capture")
+            menu = QMenu(self)
+            menu.addAction("편집기 열기", self.activate_editor)
+            menu.addAction("다음 캡처", self._tray_next_capture)
+            menu.addSeparator()
+            menu.addAction("프로그램 종료", self.quit_application)
+            self.tray.setContextMenu(menu)
+            self.tray.activated.connect(self._tray_activated)
+        self.tray.show()
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.activate_editor()
+
+    def _tray_next_capture(self):
+        self.activate_editor()
+        self.next_capture()
+
+    def activate_editor(self):
+        # 최소화만 해제하고 기존 최대화 상태 및 편집 내용을 유지합니다.
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            modal.raise_()
+            modal.activateWindow()
+
+    def quit_application(self):
+        if QApplication.activeModalWidget() is not None:
+            self.activate_editor()
+            return
+        self.activate_editor()
+        self.exiting = True
+        if not self.close():
+            self.exiting = False
+
+    def _stop_watcher(self):
+        self.timer.stop()
+        self.settle_timer.stop()
+        self.confirm_timer.stop()
+        paths = self.directory_watcher.directories()
+        if paths:
+            self.directory_watcher.removePaths(paths)
+
     def _start_watcher(self):
+        self._stop_watcher()
         self.watcher = None
         if not self.settings.watch_directory:
             return
-        try:
-            self.watcher = CaptureWatcher(Path(self.settings.watch_directory))
-        except OSError as exc:
-            self.statusBar().showMessage(f"캡처 폴더 접근 실패: {exc}")
+        self._connect_watcher()
+        self.timer.start()
+
+    def _connect_watcher(self):
+        directory = self.settings.watch_directory
+        if not directory:
+            return
+        if self.watcher is None:
+            try:
+                self.watcher = CaptureWatcher(Path(directory))
+            except OSError as exc:
+                self.statusBar().showMessage(f"캡처 폴더 접근 실패: {exc}")
+                return
+        # 폴더 재공유 등으로 감시 등록이 해제되면 다시 연결합니다.
+        if directory not in self.directory_watcher.directories() and Path(directory).is_dir():
+            self.directory_watcher.addPath(directory)
+
+    def _directory_changed(self, _path):
+        self.settle_timer.start()
+
+    def _settle_poll(self):
+        # 이벤트를 모아서 처리하고 두 번째 검사에서 파일 쓰기 완료 여부를 확인합니다.
+        self.poll()
+        self.confirm_timer.start()
 
     def capture_help(self):
         QMessageBox.information(self, "새 캡처",
@@ -358,8 +460,11 @@ class MainWindow(QMainWindow):
     def poll(self, manual=False):
         if self.canvas.preview is not None or self.canvas.drag_index is not None:
             return
-        if self.watcher is None or QApplication.activeModalWidget() is not None:
-            if manual and self.watcher is None:
+        if QApplication.activeModalWidget() is not None:
+            return
+        self._connect_watcher()
+        if self.watcher is None:
+            if manual and not self.settings.watch_directory:
                 self.statusBar().showMessage("먼저 캡처 폴더를 지정하세요.", 3000)
             return
         try:
@@ -382,9 +487,9 @@ class MainWindow(QMainWindow):
                 if self.settings.auto_copy:
                     self.copy_image()
                 saved = self._auto_save_capture()
-                self.showNormal()
-                self.raise_()
-                self.activateWindow()
+                self.activate_editor()
+                if len(ready) > 1:
+                    self.confirm_timer.start()
                 if self.settings.cleanup_imported and saved and (self.settings.auto_copy or self.settings.auto_save):
                     try:
                         self.watcher.cleanup(path, value)
@@ -459,8 +564,24 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"저장 완료: {path}", 5000)
 
     def closeEvent(self, event):
-        if self._confirm_replace():
+        if self.system_integration and self.settings.keep_running and not self.exiting:
             self._persist()
-            event.accept()
-        else:
+            self.canvas.cancel_gesture()
+            self._sync_tray()
             event.ignore()
+            if self.tray is not None and self.tray.isVisible():
+                self.hide()
+            else:
+                # ChromeOS가 트레이를 제공하지 않아도 Shelf에서 창을 다시 열 수 있습니다.
+                self.showMinimized()
+            return
+        if not self._confirm_replace():
+            event.ignore()
+            return
+        self._persist()
+        self._stop_watcher()
+        if self.tray is not None:
+            self.tray.hide()
+        event.accept()
+        if self.system_integration:
+            QApplication.instance().quit()
