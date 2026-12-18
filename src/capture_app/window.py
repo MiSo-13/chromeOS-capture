@@ -472,9 +472,9 @@ class MainWindow(QMainWindow):
         dialog.setText("ChromeOS에서 캡처하면 이 앱에서 편집할 수 있습니다.")
         dialog.setInformativeText(
             "처음 한 번만 설정하세요.\n"
-            "1. ChromeOS 파일 앱에서 캡처 저장 폴더를 우클릭하고 Linux와 공유를 선택하세요.\n"
-            "2. 이 앱의 환경 설정에서 같은 폴더를 캡처 전용 폴더로 선택하세요.\n"
-            "   예: /mnt/chromeos/MyFiles/CaptureTemp\n\n"
+            "1. ChromeOS 캡처 도구의 설정(톱니바퀴)에서 저장 폴더를 확인하세요.\n"
+            "2. 파일 앱에서 해당 폴더를 우클릭 → Linux와 공유.\n"
+            "3. 이 앱의 환경 설정 → 캡처 전용 폴더에서 같은 폴더를 선택하세요.\n\n"
             "캡처 단축키\n"
             "전체 화면: Ctrl + 창 표시 키\n"
             "영역 / 창: Ctrl + Shift + 창 표시 키\n\n"
