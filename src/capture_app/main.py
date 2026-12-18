@@ -1,17 +1,65 @@
-"""프로그램 실행 진입점."""
+"""프로그램 실행 진입점과 배포 파일 자체 검사."""
 
+import argparse
+import os
 import sys
+from tempfile import TemporaryDirectory
 
+from capture_app import __version__
 from capture_app.platform import configure_platform
 
 
-def main() -> int:
+def smoke_test(app) -> int:
+    """별도 사용자 설정에 영향을 주지 않고 창과 렌더링을 검사합니다."""
+    from PyQt6.QtGui import QColor, QImage
+    from capture_app.window import MainWindow
+
+    previous_config = os.environ.get("XDG_CONFIG_HOME")
+    try:
+        with TemporaryDirectory(prefix="capture-smoke-") as config:
+            os.environ["XDG_CONFIG_HOME"] = config
+            window = MainWindow()
+            try:
+                image = QImage(32, 24, QImage.Format.Format_RGB32)
+                image.fill(QColor("white"))
+                window.canvas.set_image(image)
+                window.show()
+                app.processEvents()
+                if window.canvas.result().size() != image.size():
+                    raise RuntimeError("이미지 렌더링 크기가 일치하지 않습니다.")
+                print("실행 검사 통과")
+            finally:
+                window.timer.stop()
+                window.close()
+    finally:
+        if previous_config is None:
+            os.environ.pop("XDG_CONFIG_HOME", None)
+        else:
+            os.environ["XDG_CONFIG_HOME"] = previous_config
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="ChromeOS Capture")
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--smoke-test", action="store_true", help="실행 환경 자체 검사")
+    args, qt_args = parser.parse_known_args(argv)
+    if args.smoke_test:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     configure_platform()
+
+    from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import QApplication
     from capture_app.window import MainWindow
 
-    app = QApplication(sys.argv)
+    app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("ChromeOS Capture")
+    app.setApplicationVersion(__version__)
+    app.setDesktopFileName("chromeos-capture")
+    app.setWindowIcon(QIcon.fromTheme("chromeos-capture"))
+
+    if args.smoke_test:
+        return smoke_test(app)
     window = MainWindow()
     window.show()
     return app.exec()
