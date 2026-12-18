@@ -2,17 +2,20 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QFileSystemWatcher, QSignalBlocker, QTimer, Qt
+from PyQt6.QtCore import QFileSystemWatcher, QSignalBlocker, QTimer, QSize, Qt
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
-    QDialog, QMenu, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QSystemTrayIcon, QToolBar, QToolButton,
+    QDialog, QHBoxLayout, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+    QPushButton, QSpinBox, QStackedWidget, QSystemTrayIcon, QToolBar, QToolButton,
     QVBoxLayout, QWidget,
 )
 
 from capture_app.capture import CaptureWatcher
 from capture_app.capture_import import read_next_capture
-from capture_app.editor import Canvas
+from capture_app.editor import Canvas, CanvasDocument
+from capture_app.history import CaptureHistory, THUMBNAIL_SIZE
+from capture_app.rendering import render_image
 from capture_app.diagnostics_dialog import DiagnosticsDialog
 from capture_app.eventlog import event
 from capture_app.settings import load_settings, save_settings
@@ -26,12 +29,16 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.watcher = None
+        self.blocked_capture = None
         self.watch_error = ""
         self.last_watch_event = None
         self.system_integration = False
         self.exiting = False
         self.tray = None
         self.dirty = False
+        self.history = CaptureHistory()
+        self.current_entry = None
+        self.switching_document = False
         self.canvas = Canvas()
         self.saved_state = self.canvas.state()
         self.canvas.tool = self.settings.last_tool
@@ -48,7 +55,13 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self._empty_page())
         self.pages.addWidget(self.canvas)
-        self.setCentralWidget(self.pages)
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.pages, 1)
+        layout.addWidget(self._history_bar())
+        self.setCentralWidget(central)
         self.setWindowTitle("ChromeOS Capture")
         self.resize(1000, 680)
         self._build_toolbar()
@@ -110,6 +123,93 @@ class MainWindow(QMainWindow):
             layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch()
         return page
+
+    def _history_bar(self):
+        self.history_bar = QWidget()
+        layout = QVBoxLayout(self.history_bar)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(4)
+        header = QHBoxLayout()
+        self.history_label = QLabel("이미지 목록")
+        header.addWidget(self.history_label)
+        header.addStretch()
+        close_button = QPushButton("선택 이미지 닫기")
+        close_button.setShortcut(QKeySequence("Ctrl+W"))
+        close_button.setToolTip("선택 이미지 닫기 (Ctrl+W)")
+        close_button.clicked.connect(self.close_current_image)
+        header.addWidget(close_button)
+        layout.addLayout(header)
+        self.history_list = QListWidget()
+        self.history_list.setViewMode(QListView.ViewMode.IconMode)
+        self.history_list.setFlow(QListView.Flow.LeftToRight)
+        self.history_list.setWrapping(False)
+        self.history_list.setMovement(QListView.Movement.Static)
+        self.history_list.setIconSize(THUMBNAIL_SIZE)
+        item_height = THUMBNAIL_SIZE.height() + self.history_list.fontMetrics().height() + 12
+        self.history_list.setGridSize(QSize(120, item_height))
+        self.history_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.history_list.setFixedHeight(item_height + 24)
+        self.history_list.currentRowChanged.connect(self._history_selected)
+        layout.addWidget(self.history_list)
+        self.history_bar.hide()
+        return self.history_bar
+
+    def _history_item(self, row, entry):
+        item = self.history_list.item(row)
+        item.setText(entry.label + (" *" if entry.dirty else ""))
+        item.setToolTip("저장하지 않은 편집 내용" if entry.dirty else entry.label)
+        item.setIcon(QIcon(QPixmap.fromImage(entry.thumbnail)) if not entry.thumbnail.isNull() else QIcon())
+
+    def _refresh_history(self):
+        with QSignalBlocker(self.history_list):
+            self.history_list.clear()
+            for row, entry in enumerate(self.history.entries):
+                self.history_list.addItem(QListWidgetItem())
+                self._history_item(row, entry)
+            self._sync_history_selection()
+        self.history_label.setText(f"이미지 목록 ({len(self.history.entries)})")
+        self.history_bar.setVisible(bool(self.history.entries))
+
+    def _sync_history_selection(self):
+        row = self.history.entries.index(self.current_entry) if self.current_entry in self.history.entries else -1
+        with QSignalBlocker(self.history_list):
+            self.history_list.setCurrentRow(row)
+        if row >= 0 and self.history_list.item(row) is not None:
+            self.history_list.scrollToItem(self.history_list.item(row))
+
+    def _history_selected(self, row):
+        if 0 <= row < len(self.history.entries):
+            self._show_entry(self.history.entries[row])
+
+    def _stash_current(self):
+        if self.current_entry in self.history.entries:
+            self.current_entry.document = self.canvas.snapshot()
+
+    def _show_entry(self, entry):
+        if entry is self.current_entry:
+            return
+        self._stash_current()
+        self.current_entry = entry
+        document = entry.document if entry else CanvasDocument.new(QImage())
+        self.saved_state = entry.saved_state if entry else document.state
+        self.switching_document = True
+        try:
+            self.canvas.restore_document(document)
+        finally:
+            self.switching_document = False
+        self._sync_history_selection()
+
+    def close_current_image(self):
+        if self.current_entry is None:
+            return
+        self.canvas.cancel_gesture()
+        if not self._confirm_replace():
+            return
+        row = self.history.entries.index(self.current_entry)
+        self.history.entries.pop(row)
+        remaining = self.history.entries
+        self._show_entry(remaining[min(row, len(remaining) - 1)] if remaining else None)
+        self._refresh_history()
 
     def _action(self, toolbar, text, callback, shortcut=None, icon=None, image=False):
         action = QAction(text, self)
@@ -313,11 +413,27 @@ class MainWindow(QMainWindow):
 
     def _changed(self):
         self.dirty = self.canvas.state() != self.saved_state
-        self.setWindowTitle("ChromeOS Capture" + (" *" if self.dirty else ""))
+        entry = self.current_entry
+        if entry is not None and not self.switching_document:
+            pixels_changed = entry.document.state != self.canvas.state()
+            entry.document = self.canvas.snapshot()
+            entry.saved_state = self.saved_state
+            if pixels_changed:
+                try:
+                    entry.thumbnail = self.canvas.thumbnail(THUMBNAIL_SIZE)
+                except MemoryError:
+                    # 가리기 효과를 적용하지 않은 이전 썸네일을 표시하지 않습니다.
+                    entry.thumbnail = QImage()
+            row = self.history.entries.index(entry)
+            self._history_item(row, entry)
+        title = "ChromeOS Capture" + (f" - {entry.label}" if entry else "")
+        self.setWindowTitle(title + (" *" if self.dirty else ""))
         has_image = not self.canvas.source.isNull()
         self.pages.setCurrentWidget(self.canvas if has_image else self.pages.widget(0))
         rect = self.canvas.crop_rect
         self.dimension_label.setText(f"{rect.width()} × {rect.height()} px" if has_image else "")
+        if not has_image:
+            self.zoom_label.setText("100%")
         self._sync_controls()
 
     def _persist(self):
@@ -394,6 +510,7 @@ class MainWindow(QMainWindow):
     def _start_watcher(self):
         self._stop_watcher()
         self.watcher = None
+        self.blocked_capture = None
         self.watch_error = ""
         if not self.settings.watch_directory:
             self._update_watch_status()
@@ -509,7 +626,7 @@ class MainWindow(QMainWindow):
         if not self.dirty:
             return True
         choice = QMessageBox.question(
-            self, "편집 내용 확인", "저장하지 않은 편집 내용을 어떻게 처리할까요?",
+            self, "편집 내용 확인", f"{self.current_entry.label}의 편집 내용을 저장할까요?",
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -517,26 +634,39 @@ class MainWindow(QMainWindow):
             return self.save_image()
         return choice == QMessageBox.StandardButton.Discard
 
-    def _load(self, image):
+    def _history_full(self):
+        self.statusBar().showMessage("이미지 목록이 가득 찼습니다. 편집한 이미지를 저장하거나 닫아 주세요.", 6000)
+
+    def _load(self, image, label="이미지", select=True):
         if image.isNull():
             return False
-        self.canvas.set_image(image)
-        self.saved_state = self.canvas.state()
-        self._changed()
-        self.statusBar().showMessage(f"{image.width()} × {image.height()} px")
+        self._stash_current()
+        entry = self.history.append(image, label)
+        if entry is None:
+            self._history_full()
+            return False
+        if select or self.current_entry not in self.history.entries:
+            self._show_entry(entry)
+        self._refresh_history()
+        self.statusBar().showMessage(f"이미지 추가: {entry.label}", 3000)
         return True
 
     def open_image(self):
-        if not self._confirm_replace():
-            return
         filename, _ = QFileDialog.getOpenFileName(self, "이미지 열기", "", "이미지 (*.png *.jpg *.jpeg *.webp *.bmp)")
-        if filename and not self._load(QImage(filename)):
-            QMessageBox.warning(self, "열기 실패", "이미지를 읽을 수 없습니다.")
+        if filename:
+            image = QImage(filename)
+            if image.isNull():
+                QMessageBox.warning(self, "열기 실패", "이미지를 읽을 수 없습니다.")
+            else:
+                self._load(image)
 
     def paste_image(self):
-        if self._confirm_replace() and not self._load(QApplication.clipboard().image()):
+        image = QApplication.clipboard().image()
+        if image.isNull():
             event("clipboard.paste_empty")
             QMessageBox.information(self, "붙여넣기", "클립보드에 이미지가 없습니다.")
+        else:
+            self._load(image, "붙여넣기")
 
     def _can_export(self):
         if self.canvas.preview is not None or self.canvas.drag_index is not None:
@@ -548,16 +678,24 @@ class MainWindow(QMainWindow):
         if not self._can_export():
             return False
         try:
-            QApplication.clipboard().setImage(self.canvas.result())
+            return self._copy_result(self.canvas.result())
         except MemoryError as exc:
             event("clipboard.copy_failed")
             self.statusBar().showMessage(f"복사 실패: {exc}")
             return False
+
+    def _copy_result(self, image) -> bool:
+        QApplication.clipboard().setImage(image)
         event("clipboard.copy_requested")
-        self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
+        self.statusBar().showMessage("이미지를 클립보드에 복사했습니다.", 4000)
         return True
 
     def next_capture(self):
+        if self.current_entry in self.history.entries:
+            row = self.history.entries.index(self.current_entry)
+            if row + 1 < len(self.history.entries):
+                self._show_entry(self.history.entries[row + 1])
+                return
         self.poll(manual=True)
 
     def poll(self, manual=False):
@@ -583,26 +721,35 @@ class MainWindow(QMainWindow):
                 if manual:
                     self.statusBar().showMessage("가져올 새 캡처가 없습니다. 읽기 실패 파일은 설정 메뉴에서 다시 시도할 수 있습니다.", 4000)
                 return
-            if self.dirty and not manual:
-                self.statusBar().showMessage("새 캡처 대기 중: 저장하거나 다음 캡처 버튼을 선택하세요.")
-                return
+            if self.blocked_capture is not None:
+                blocked_path, blocked_version, source_bytes = self.blocked_capture
+                if (blocked_path, blocked_version) in ready and not self.history.can_accept(source_bytes):
+                    self._history_full()
+                    return
+                self.blocked_capture = None
             imported = read_next_capture(self.watcher, ready)
             self._update_watch_status()
             if imported is None:
                 return
-            # 유효한 파일을 찾은 뒤 편집 내용 보호 및 파일 변경 여부를 재확인합니다.
-            if manual and not self._confirm_replace():
-                return
+            # 가져오기 직전 파일이 변경되지 않았는지 확인합니다.
             if not imported.is_current():
                 return
             path, value, image = imported.path, imported.version, imported.image
-            if self._load(image):
+            select = manual or not self.dirty
+            # 목록이 찬 동안 같은 PNG를 계속 디코딩하지 않습니다.
+            if not self.history.can_accept(image.sizeInBytes()):
+                self.blocked_capture = path, value, image.sizeInBytes()
+                self._history_full()
+                return
+            if self._load(image, "캡처", select=select):
                 self.watcher.acknowledge(path, value)
                 event("capture.imported")
                 self._update_watch_status()
-                copied = self.copy_image() if self.settings.auto_copy else False
-                saved = self._auto_save_capture()
-                self.activate_editor()
+                copied, saved = self._process_new_capture(image, select)
+                if select:
+                    self.activate_editor()
+                elif saved and (copied or not self.settings.auto_copy):
+                    self.statusBar().showMessage("새 캡처가 추가되었습니다. 이미지 목록에서 확인하세요.", 5000)
                 if len(ready) > 1:
                     self.confirm_timer.start()
                 if self.settings.cleanup_imported and saved and (copied or self.settings.auto_save):
@@ -615,7 +762,29 @@ class MainWindow(QMainWindow):
             self.watch_error = str(exc)
             self._update_watch_status()
 
-    def _auto_save_capture(self) -> bool:
+    def _process_new_capture(self, image, selected):
+        # 작업 중인 이미지 대신 방금 가져온 이미지에만 자동 복사/저장을 적용합니다.
+        if not self.settings.auto_copy and not self.settings.auto_save:
+            return False, True
+        try:
+            result = self.canvas.result() if selected else render_image(image, [])
+        except MemoryError as exc:
+            if self.settings.auto_copy:
+                event("clipboard.copy_failed")
+            if self.settings.auto_save:
+                event("autosave.failed")
+            self.statusBar().showMessage(f"자동 복사/저장 실패: {exc}. 캡처 원본은 유지됩니다.")
+            return False, False
+        copied = False
+        if self.settings.auto_copy:
+            try:
+                copied = self._copy_result(result)
+            except MemoryError as exc:
+                event("clipboard.copy_failed")
+                self.statusBar().showMessage(f"복사 실패: {exc}")
+        return copied, self._auto_save_capture(result)
+
+    def _auto_save_capture(self, image) -> bool:
         # 자동 저장은 새 캡처에만 적용하고 실패 시 캡처 원본을 유지합니다.
         if not self.settings.auto_save:
             return True
@@ -626,7 +795,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             path = next_filename(directory)
-            export_png(self.canvas.result(), path)
+            export_png(image, path)
         except (OSError, MemoryError) as exc:
             event("autosave.failed")
             self.statusBar().showMessage(f"자동 저장 실패: {exc}. 캡처 원본은 유지됩니다.")
@@ -699,9 +868,13 @@ class MainWindow(QMainWindow):
                 # ChromeOS가 트레이를 제공하지 않아도 Shelf에서 창을 다시 열 수 있습니다.
                 self.showMinimized()
             return
-        if not self._confirm_replace():
-            event.ignore()
-            return
+        self.canvas.cancel_gesture()
+        for entry in self.history.entries:
+            if entry.dirty:
+                self._show_entry(entry)
+                if not self._confirm_replace():
+                    event.ignore()
+                    return
         self._persist()
         self._stop_watcher()
         if self.tray is not None:
