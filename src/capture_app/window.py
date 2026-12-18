@@ -515,9 +515,9 @@ class MainWindow(QMainWindow):
             return False
         return not self.canvas.source.isNull()
 
-    def copy_image(self):
+    def copy_image(self) -> bool:
         if not self._can_export():
-            return
+            return False
         try:
             QApplication.clipboard().setImage(self.canvas.result())
         except MemoryError as exc:

@@ -135,6 +135,8 @@ def apply_effect(image: QImage, item: Annotation) -> None:
         patch = image.copy(region).scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
                                          Qt.TransformationMode.SmoothTransformation)
         patch = patch.scaled(region.size(), Qt.AspectRatioMode.IgnoreAspectRatio, mode)
+        if patch.isNull():
+            raise MemoryError("이미지 효과 메모리를 할당하지 못했습니다.")
     painter = QPainter(image)
     try:
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
@@ -169,7 +171,8 @@ def render_image(source: QImage, annotations: list[Annotation]) -> QImage:
                 apply_effect(image, annotation)
             else:
                 if not painter.isActive():
-                    painter.begin(image)
+                    if not painter.begin(image):
+                        raise MemoryError("이미지 합성 도구를 초기화하지 못했습니다.")
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
                 paint_annotation(painter, annotation)

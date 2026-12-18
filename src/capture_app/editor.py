@@ -37,7 +37,16 @@ class AnnotationLayer(QGraphicsItem):
         if self.canvas.has_effects:
             # 효과가 있는 이미지의 이동 중에는 기존 합성과 새 위치 윤곽만 표시합니다.
             # 마우스를 놓으면 확정된 주석으로 한 번만 다시 합성합니다.
-            painter.drawImage(QPointF(0, 0), self.canvas.composite())
+            try:
+                painter.drawImage(QPointF(0, 0), self.canvas.composite())
+            except MemoryError:
+                # 합성 실패 시 가려지지 않은 원본 대신 오류 화면을 표시합니다.
+                painter.fillRect(self.boundingRect(), QColor("#303238"))
+                painter.setPen(QColor("white"))
+                painter.drawText(self.boundingRect(), Qt.AlignmentFlag.AlignCenter.value,
+                                 "이미지를 합성할 메모리가 부족합니다.")
+                painter.restore()
+                return
         else:
             painter.drawImage(QPointF(0, 0), self.canvas.source)
             for index, item in enumerate(self.canvas.annotations):
@@ -397,4 +406,7 @@ class Canvas(QGraphicsView):
         # 전체 영역은 얕은 복사로 반환해 불필요한 픽셀 복사를 피합니다.
         if self.crop_rect == image.rect():
             return QImage(image)
-        return image.copy(self.crop_rect)
+        cropped = image.copy(self.crop_rect)
+        if cropped.isNull():
+            raise MemoryError("자른 이미지 메모리를 할당하지 못했습니다.")
+        return cropped
