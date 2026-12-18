@@ -3,14 +3,15 @@
 from pathlib import Path
 
 from PyQt6.QtCore import QFileSystemWatcher, QSignalBlocker, QTimer, Qt
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QImageReader, QKeySequence, QPalette, QPixmap
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
     QDialog, QMenu, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QSystemTrayIcon, QToolBar, QToolButton,
     QVBoxLayout, QWidget,
 )
 
-from capture_app.capture import CaptureWatcher, complete_png, signature
+from capture_app.capture import CaptureWatcher
+from capture_app.capture_import import read_next_capture
 from capture_app.editor import Canvas
 from capture_app.settings import load_settings, save_settings
 from capture_app.storage import export_png, next_filename
@@ -514,11 +515,16 @@ class MainWindow(QMainWindow):
             return False
         return not self.canvas.source.isNull()
 
-    def copy_image(self):
+    def copy_image(self) -> bool:
         if not self._can_export():
-            return
-        QApplication.clipboard().setImage(self.canvas.result())
+            return False
+        try:
+            QApplication.clipboard().setImage(self.canvas.result())
+        except MemoryError as exc:
+            self.statusBar().showMessage(f"복사 실패: {exc}")
+            return False
         self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
+        return True
 
     def next_capture(self):
         self.poll(manual=True)
@@ -549,39 +555,25 @@ class MainWindow(QMainWindow):
             if self.dirty and not manual:
                 self.statusBar().showMessage("새 캡처 대기 중: 저장하거나 다음 캡처 버튼을 선택하세요.")
                 return
-            # 손상된 파일 하나가 뒤의 정상 캡처를 막지 않도록 개별적으로 처리합니다.
-            for path, value in ready:
-                try:
-                    image = QImage()
-                    if complete_png(path):
-                        reader = QImageReader(str(path), b"png")
-                        image = reader.read()
-                    if signature(path) != value:
-                        continue
-                except OSError:
-                    image = QImage()
-                if image.isNull():
-                    self.watcher.record_failure(path, value)
-                    self._update_watch_status()
-                    continue
-                break
-            else:
+            imported = read_next_capture(self.watcher, ready)
+            self._update_watch_status()
+            if imported is None:
                 return
-            # 읽을 수 있는 캡처가 확인된 뒤에만 현재 편집의 저장 여부를 묻습니다.
+            # 유효한 파일을 찾은 뒤 편집 내용 보호 및 파일 변경 여부를 재확인합니다.
             if manual and not self._confirm_replace():
                 return
-            if signature(path) != value:
+            if not imported.is_current():
                 return
+            path, value, image = imported.path, imported.version, imported.image
             if self._load(image):
                 self.watcher.acknowledge(path, value)
                 self._update_watch_status()
-                if self.settings.auto_copy:
-                    self.copy_image()
+                copied = self.copy_image() if self.settings.auto_copy else False
                 saved = self._auto_save_capture()
                 self.activate_editor()
                 if len(ready) > 1:
                     self.confirm_timer.start()
-                if self.settings.cleanup_imported and saved and (self.settings.auto_copy or self.settings.auto_save):
+                if self.settings.cleanup_imported and saved and (copied or self.settings.auto_save):
                     try:
                         self.watcher.cleanup(path, value)
                     except OSError as exc:
@@ -601,7 +593,7 @@ class MainWindow(QMainWindow):
         try:
             path = next_filename(directory)
             export_png(self.canvas.result(), path)
-        except OSError as exc:
+        except (OSError, MemoryError) as exc:
             self.statusBar().showMessage(f"자동 저장 실패: {exc}. 캡처 원본은 유지됩니다.")
             return False
         self.statusBar().showMessage(f"자동 저장 완료: {path}", 5000)
@@ -646,7 +638,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             export_png(self.canvas.result(), path)
-        except OSError as exc:
+        except (OSError, MemoryError) as exc:
             QMessageBox.warning(self, "저장 실패", str(exc))
             return False
         self.saved_state = self.canvas.state()
