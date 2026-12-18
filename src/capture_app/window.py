@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QImage, QKeySequence
+from PyQt6.QtCore import QSignalBlocker, QTimer, Qt
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
-    QMessageBox, QSpinBox, QToolBar,
+    QMessageBox, QSpinBox, QStyle, QToolBar, QToolButton,
 )
 
 from capture_app.capture import CaptureWatcher, signature
@@ -23,11 +23,19 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self.saved_annotations = []
         self.canvas = Canvas()
+        self.canvas.tool = self.settings.last_tool
+        self.canvas.color = self.settings.stroke_color
+        self.canvas.stroke_width = self.settings.stroke_width
+        self.canvas.font_size = self.settings.font_size
+        self.canvas.fill = self.settings.fill
+        self.canvas.opacity = self.settings.opacity
         self.canvas.changed.connect(self._changed)
         self.setCentralWidget(self.canvas)
         self.setWindowTitle("ChromeOS Capture")
         self.resize(1000, 680)
         self._build_toolbar()
+        self.canvas.selection_changed.connect(self._sync_controls)
+        self._sync_controls()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(500)
@@ -48,14 +56,15 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
         self._action(toolbar, "캡처 안내", self.capture_help, "Ctrl+N")
         self._action(toolbar, "다음 캡처", self.next_capture)
-        self._action(toolbar, "열기", self.open_image, "Ctrl+O")
+        self._action(toolbar, "열기", self.open_image, "Ctrl+O").setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         self._action(toolbar, "붙여넣기", self.paste_image, "Ctrl+V")
         self._action(toolbar, "복사", self.copy_image, "Ctrl+C")
-        self._action(toolbar, "저장", self.save_image, "Ctrl+S")
+        self._action(toolbar, "저장", self.save_image, "Ctrl+S").setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton))
         self._action(toolbar, "다른 이름으로", self.save_as, "Ctrl+Shift+S")
-        self._action(toolbar, "캡처 폴더", self.choose_watch_directory)
-        self._action(toolbar, "저장 폴더", self.choose_save_directory)
-        self.cleanup_action = self._action(toolbar, "임시 파일 정리", self.toggle_cleanup)
+        menu = self.menuBar().addMenu("설정")
+        self._action(menu, "캡처 폴더", self.choose_watch_directory)
+        self._action(menu, "저장 폴더", self.choose_save_directory)
+        self.cleanup_action = self._action(menu, "임시 파일 정리", self.toggle_cleanup)
         self.cleanup_action.setCheckable(True)
         self.cleanup_action.setChecked(self.settings.cleanup_imported)
 
@@ -65,28 +74,93 @@ class MainWindow(QMainWindow):
         self.addToolBar(tools)
         group = QActionGroup(self)
         group.setExclusive(True)
-        for name, key in (("펜", "pen"), ("형광펜", "highlighter"), ("사각형", "rectangle"),
-                          ("타원", "ellipse"), ("직선", "line"), ("화살표", "arrow"), ("텍스트", "text")):
-            action = self._action(tools, name, lambda checked, k=key: setattr(self.canvas, "tool", k))
+        for name, key in (("선택", "select"), ("펜", "pen"), ("형광펜", "highlighter"),
+                          ("사각형", "rectangle"), ("타원", "ellipse"), ("직선", "line"),
+                          ("화살표", "arrow"), ("텍스트", "text")):
+            action = self._action(tools, name, lambda checked, k=key: self.change_tool(k))
             action.setCheckable(True)
             group.addAction(action)
             action.setChecked(key == self.canvas.tool)
-        self._action(tools, "색상", self.choose_color)
-        tools.addWidget(QLabel(" 굵기 "))
-        width = QSpinBox()
-        width.setRange(1, 40)
-        width.setValue(self.canvas.stroke_width)
-        width.valueChanged.connect(lambda v: setattr(self.canvas, "stroke_width", v))
-        tools.addWidget(width)
-        tools.addWidget(QLabel(" 글자 "))
-        font = QSpinBox()
-        font.setRange(8, 100)
-        font.setValue(self.canvas.font_size)
-        font.valueChanged.connect(lambda v: setattr(self.canvas, "font_size", v))
-        tools.addWidget(font)
+        self._action(tools, "텍스트 수정", self.canvas.edit_text)
+        self._action(tools, "삭제", self.canvas.delete_selected, "Delete")
         self._action(tools, "실행 취소", self.canvas.undo, "Ctrl+Z")
         self._action(tools, "다시 실행", self.canvas.redo, "Ctrl+Y")
         self._action(tools, "화면 맞춤", self.canvas.fit_image)
+        self._action(tools, "작업 취소", self.canvas.cancel_gesture, "Esc")
+
+        self.addToolBarBreak()
+        style = QToolBar("도구 속성", self)
+        style.setMovable(False)
+        self.addToolBar(style)
+        for color in ("#ff3030", "#ff9500", "#ffdf00", "#22aa55", "#2563eb", "#ffffff", "#111111"):
+            button = QToolButton()
+            icon = QPixmap(18, 18)
+            icon.fill(QColor(color))
+            button.setIcon(QIcon(icon))
+            button.setToolTip(color)
+            button.clicked.connect(lambda checked, value=color: self.change_color(value))
+            style.addWidget(button)
+        self.color_action = self._action(style, "색상", self.choose_color)
+        style.addWidget(QLabel(" 굵기 "))
+        self.width_spin = QSpinBox()
+        self.width_spin.setRange(1, 40)
+        self.width_spin.valueChanged.connect(self.change_width)
+        style.addWidget(self.width_spin)
+        style.addWidget(QLabel(" 글자 "))
+        self.font_spin = QSpinBox()
+        self.font_spin.setRange(8, 100)
+        self.font_spin.valueChanged.connect(lambda value: self.change_style("font_size", value))
+        style.addWidget(self.font_spin)
+        style.addWidget(QLabel(" 불투명도 "))
+        self.opacity_spin = QSpinBox()
+        self.opacity_spin.setRange(10, 100)
+        self.opacity_spin.setSuffix("%")
+        self.opacity_spin.valueChanged.connect(lambda value: self.change_style("opacity", value))
+        style.addWidget(self.opacity_spin)
+        self.fill_action = self._action(style, "채우기", lambda checked: self.change_style("fill", checked))
+        self.fill_action.setCheckable(True)
+
+    def change_tool(self, tool):
+        self.canvas.set_tool(tool)
+        self.settings.last_tool = tool
+
+    def _sync_controls(self):
+        item = self.canvas.selected_item()
+        width = item.width if item else self.canvas.stroke_width
+        if item and item.tool == "highlighter":
+            width = max(1, round(width / 4))
+        controls = (self.width_spin, self.font_spin, self.opacity_spin, self.fill_action)
+        # 선택 전환은 속성 변경이나 실행 취소 이력을 만들지 않습니다.
+        blockers = [QSignalBlocker(control) for control in controls]
+        self.width_spin.setValue(width)
+        self.font_spin.setValue(item.font_size if item else self.canvas.font_size)
+        self.opacity_spin.setValue(item.opacity if item else self.canvas.opacity)
+        self.fill_action.setChecked(item.fill if item else self.canvas.fill)
+        del blockers
+        self._show_color(item.color if item else self.canvas.color)
+
+    def _show_color(self, color):
+        pixmap = QPixmap(18, 18)
+        pixmap.fill(QColor(color))
+        self.color_action.setIcon(QIcon(pixmap))
+
+    def change_color(self, color):
+        self.canvas.color = color
+        self.settings.stroke_color = color
+        self.canvas.replace_selected(color=color)
+        self._show_color(color)
+
+    def change_width(self, value):
+        self.canvas.stroke_width = value
+        self.settings.stroke_width = value
+        item = self.canvas.selected_item()
+        width = max(12, value * 4) if item and item.tool == "highlighter" else value
+        self.canvas.replace_selected(width=width)
+
+    def change_style(self, name, value):
+        setattr(self.canvas, name, value)
+        setattr(self.settings, name, value)
+        self.canvas.replace_selected(**{name: value})
 
     def _changed(self):
         self.dirty = self.canvas.annotations != self.saved_annotations
@@ -192,6 +266,8 @@ class MainWindow(QMainWindow):
         self.poll(manual=True)
 
     def poll(self, manual=False):
+        if self.canvas.preview is not None or self.canvas.drag_index is not None:
+            return
         if self.watcher is None or QApplication.activeModalWidget() is not None:
             if manual and self.watcher is None:
                 self.statusBar().showMessage("먼저 캡처 폴더를 지정하세요.", 3000)
@@ -226,9 +302,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"캡처 폴더 감지 실패: {exc}")
 
     def choose_color(self):
-        color = QColorDialog.getColor(QColor(self.canvas.color), self, "그리기 색상")
+        item = self.canvas.selected_item()
+        color = QColorDialog.getColor(QColor(item.color if item else self.canvas.color), self, "그리기 색상")
         if color.isValid():
-            self.canvas.color = color.name()
+            self.change_color(color.name())
 
     def save_image(self):
         if self.canvas.source.isNull():
@@ -274,6 +351,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self._confirm_replace():
+            self._persist()
             event.accept()
         else:
             event.ignore()
