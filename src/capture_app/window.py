@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
         self._action(toolbar, "캡처 안내", self.capture_help, "Ctrl+N")
+        self._action(toolbar, "다음 캡처", self.next_capture)
         self._action(toolbar, "열기", self.open_image, "Ctrl+O")
         self._action(toolbar, "붙여넣기", self.paste_image, "Ctrl+V")
         self._action(toolbar, "복사", self.copy_image, "Ctrl+C")
@@ -74,8 +75,8 @@ class MainWindow(QMainWindow):
         tools.addWidget(QLabel(" 굵기 "))
         width = QSpinBox()
         width.setRange(1, 40)
-        width.setValue(self.canvas.width)
-        width.valueChanged.connect(lambda v: setattr(self.canvas, "width", v))
+        width.setValue(self.canvas.stroke_width)
+        width.valueChanged.connect(lambda v: setattr(self.canvas, "stroke_width", v))
         tools.addWidget(width)
         tools.addWidget(QLabel(" 글자 "))
         font = QSpinBox()
@@ -187,15 +188,24 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setImage(self.canvas.result())
         self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
 
-    def poll(self):
+    def next_capture(self):
+        self.poll(manual=True)
+
+    def poll(self, manual=False):
         if self.watcher is None or QApplication.activeModalWidget() is not None:
+            if manual and self.watcher is None:
+                self.statusBar().showMessage("먼저 캡처 폴더를 지정하세요.", 3000)
             return
         try:
             ready = self.watcher.ready()
             if not ready:
+                if manual:
+                    self.statusBar().showMessage("가져올 새 캡처가 없습니다.", 3000)
                 return
-            if self.dirty:
-                self.statusBar().showMessage("새 캡처 대기 중: 현재 편집을 저장하거나 복사한 뒤 새 캡처를 가져오세요.")
+            if self.dirty and not manual:
+                self.statusBar().showMessage("새 캡처 대기 중: 저장하거나 다음 캡처 버튼을 선택하세요.")
+                return
+            if manual and not self._confirm_replace():
                 return
             path, value = ready[0]
             image = QImage(str(path))

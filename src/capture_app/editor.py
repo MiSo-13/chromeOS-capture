@@ -113,7 +113,7 @@ class Canvas(QGraphicsView):
         self.layer: AnnotationLayer | None = None
         self.tool = "rectangle"
         self.color = "#ff3030"
-        self.width = 3
+        self.stroke_width = 3
         self.font_size = 18
         self.fit_mode = True
         self.setBackgroundBrush(QColor("#303238"))
@@ -158,7 +158,7 @@ class Canvas(QGraphicsView):
                        max(0, min(self.source.height() - 1, point.y())))
 
     def _annotation(self, points, text="") -> Annotation:
-        width = max(12, self.width * 4) if self.tool == "highlighter" else self.width
+        width = max(12, self.stroke_width * 4) if self.tool == "highlighter" else self.stroke_width
         return Annotation(self.tool, tuple(points), self.color, width, text, self.font_size)
 
     def _append(self, annotation: Annotation) -> None:
