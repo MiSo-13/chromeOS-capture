@@ -1,3 +1,69 @@
 # ChromeOS Capture
 
-ChromeOS용 화면 캡처 및 이미지 편집 프로그램입니다.
+ChromeOS의 기본 캡처 기능과 연동하는 PyQt6 이미지 편집기입니다. 스마트폰용 앱이 아니며 ChromeOS Linux 개발 환경을 대상으로 합니다.
+
+## 초기 버전 (0.1.0)
+
+- 이미지 파일 열기 / 클립보드 이미지 붙여넣기
+- 펜, 형광펜, 사각형, 타원, 직선, 화살표, 텍스트
+- 색상, 굵기, 글자 크기, 실행 취소/다시 실행, 화면 맞춤 및 Ctrl+휠 확대
+- 원본과 주석을 분리하고 복사/PNG 저장 시에만 합성
+- 최초 저장 폴더 선택 후 기억, 다른 이름으로 저장, 파일명 충돌 방지
+- 캡처 전용 공유 폴더의 새 PNG 감지 및 클립보드 복사
+
+## 설치 및 실행
+
+ChromeOS 설정에서 Linux 개발 환경을 활성화합니다. Linux 터미널에서 다음 명령을 실행합니다.
+
+```bash
+sudo apt update
+sudo apt install -y python3 python3-venv libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1
+git clone https://github.com/MiSo-13/chromeOS-capture.git
+cd chromeOS-capture
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+chromeos-capture
+```
+
+Python 3.11 이상을 사용합니다. Qt 의존성 및 ARM64 설치 가능 여부는 기기에서 확인해야 합니다.
+
+## ChromeOS 캡처 연동
+
+1. ChromeOS 파일 앱에서 캡처 전용 폴더를 만들고 Linux와 공유합니다.
+2. Ctrl+Shift+창 표시 키로 ChromeOS 캡처 모드를 열고 설정에서 해당 폴더를 저장 위치로 지정합니다.
+3. 앱의 '캡처 폴더'에서 /mnt/chromeos 아래에 노출된 공유 폴더를 선택합니다.
+4. 앱 실행 중 ChromeOS 기본 단축키로 캡처하면 새 PNG를 감지합니다. 폴더 지정 이전의 파일은 자동으로 가져오지 않습니다.
+5. 자동 연동이 되지 않는 경우 앱을 활성화하고 Ctrl+V로 이미지 붙여넣기를 시도할 수 있습니다.
+
+캡처 원본은 ChromeOS가 파일로 생성합니다. 앱 자체는 Ctrl+S 또는 다른 이름으로 저장할 때만 최종 PNG를 생성합니다. 원본 삭제는 기본 비활성화되어 있으며 전용 폴더의 '임시 파일 정리'를 명시적으로 활성화한 경우에만 가져온 PNG를 삭제합니다. 저장 폴더와 캡처 폴더는 서로 다르게 지정하세요.
+
+편집 중인 주석이 있으면 새 캡처 자동 가져오기는 현재 작업이 정리될 때까지 대기합니다. 앱은 실행 중에만 폴더를 감지하므로 창을 최소화하여 사용하세요.
+
+## 단축키
+
+| 단축키 | 기능 |
+| --- | --- |
+| Ctrl+Shift+창 표시 | ChromeOS 캡처 |
+| Ctrl+N | 캡처 방법 안내 |
+| Ctrl+O / Ctrl+V | 이미지 열기 / 붙여넣기 |
+| Ctrl+C | 편집 이미지 복사 |
+| Ctrl+S / Ctrl+Shift+S | 저장 / 다른 이름으로 저장 |
+| Ctrl+Z / Ctrl+Y | 실행 취소 / 다시 실행 |
+
+## 설정 및 데이터
+
+설정은 XDG_CONFIG_HOME 또는 ~/.config 아래 chromeos-capture/settings.json에 저장됩니다. 앱은 서버에 이미지를 전송하지 않습니다.
+
+## 테스트
+
+```bash
+pip install -e '.[test]'
+QT_QPA_PLATFORM=offscreen python -m pytest
+```
+
+## 제한 사항 및 후속 작업
+
+현재는 ChromeOS 실제 기기에서 검증하기 위한 초기 버전입니다. 호스트 화면 직접 캡처, 임의의 전역 단축키, 창 자동 활성화 보장, 앱 종료 뒤 클립보드 유지, 한글 IME, 멀티 모니터 및 ARM64는 검증되지 않았습니다. 앱에서 ChromeOS 캡처 기능을 직접 호출하지는 않습니다. 객체 선택/이동/크기 수정, 자르기, 모자이크, 자동 저장 옵션, 단일 인스턴스, .deb 배포는 후속 개발 범위입니다.
+
+기기 검증은 [PoC 체크리스트](docs/poc.md)를 참고하세요.

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chromeos-capture"
+version = "0.1.0"
+description = "ChromeOS용 캡처 이미지 편집기"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["PyQt6>=6.6,<7"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+chromeos-capture = "capture_app.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
