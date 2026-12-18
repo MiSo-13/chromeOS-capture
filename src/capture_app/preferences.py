@@ -78,6 +78,9 @@ class SettingsDialog(QDialog):
         if cleanup and not watch:
             QMessageBox.warning(self, "설정 확인", "먼저 캡처 전용 폴더를 선택하세요.")
             return
+        if cleanup and not (self.auto_copy.isChecked() or self.auto_save.isChecked()):
+            QMessageBox.warning(self, "설정 확인", "원본 삭제를 사용하려면 자동 복사 또는 자동 저장을 켜세요.")
+            return
         if cleanup and (not self.original.cleanup_imported or watch != self.original.watch_directory):
             if QMessageBox.question(self, "원본 삭제 확인",
                     "캡처 전용 폴더에서 새로 가져온 PNG 원본을 삭제합니다. 다른 파일이 없는 전용 폴더인지 확인하세요.",

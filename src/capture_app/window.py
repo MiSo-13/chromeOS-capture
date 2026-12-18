@@ -385,7 +385,7 @@ class MainWindow(QMainWindow):
                 self.showNormal()
                 self.raise_()
                 self.activateWindow()
-                if self.settings.cleanup_imported and saved:
+                if self.settings.cleanup_imported and saved and (self.settings.auto_copy or self.settings.auto_save):
                     try:
                         self.watcher.cleanup(path, value)
                     except OSError as exc:
