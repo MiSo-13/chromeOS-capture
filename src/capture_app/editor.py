@@ -239,6 +239,7 @@ class AnnotationLayer(QGraphicsItem):
 class Canvas(QGraphicsView):
     changed = pyqtSignal()
     selection_changed = pyqtSignal()
+    zoom_changed = pyqtSignal(float)
 
     def __init__(self):
         super().__init__()
@@ -305,6 +306,15 @@ class Canvas(QGraphicsView):
         self.fit_mode = True
         if not self.source.isNull():
             self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            self.zoom_changed.emit(self.transform().m11())
+
+    def set_zoom(self, ratio: float) -> None:
+        if self.source.isNull():
+            return
+        self.fit_mode = False
+        ratio = max(0.05, min(8.0, ratio))
+        self.scale(ratio / self.transform().m11(), ratio / self.transform().m22())
+        self.zoom_changed.emit(self.transform().m11())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -313,10 +323,8 @@ class Canvas(QGraphicsView):
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier and not self.source.isNull():
-            self.fit_mode = False
             factor = 1.2 if event.angleDelta().y() > 0 else 1 / 1.2
-            if 0.05 <= self.transform().m11() * factor <= 8:
-                self.scale(factor, factor)
+            self.set_zoom(self.transform().m11() * factor)
             event.accept()
         else:
             super().wheelEvent(event)
