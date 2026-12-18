@@ -4,14 +4,17 @@ import os
 from pathlib import Path
 
 
-def configure_platform() -> None:
-    crostini = bool(
+def is_chromeos_linux() -> bool:
+    return bool(
         os.environ.get("SOMMELIER_VERSION")
         or os.environ.get("CROS_USER_ID_HASH")
         or Path("/mnt/chromeos").exists()
         or Path("/opt/google/cros-containers").exists()
     )
-    if crostini and os.environ.get("DISPLAY"):
+
+
+def configure_platform() -> None:
+    if is_chromeos_linux() and os.environ.get("DISPLAY"):
         # 기존 프로젝트와 동일하게 X11 및 IBus를 우선 사용합니다.
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
         os.environ.setdefault("QT_IM_MODULE", "ibus")

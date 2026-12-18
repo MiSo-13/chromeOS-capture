@@ -6,6 +6,7 @@ from pathlib import Path
 from PyQt6.QtGui import QImage, QImageReader
 
 from capture_app.capture import CaptureWatcher, Signature, complete_png, signature
+from capture_app.eventlog import event
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ def read_next_capture(watcher: CaptureWatcher,
             image = QImage()
         if image.isNull():
             watcher.record_failure(path, value)
+            event("capture.read_failed")
             continue
         return ImportedCapture(path, value, image)
     return None
