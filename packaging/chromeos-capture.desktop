@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ChromeOS Capture
+Name[ko]=ChromeOS 캡처
+Comment=Capture and annotate screenshots
+Comment[ko]=캡처 이미지 편집 및 복사
+Exec=/usr/bin/chromeos-capture
+TryExec=/usr/bin/chromeos-capture
+Icon=chromeos-capture
+Terminal=false
+Categories=Graphics;Utility;
+StartupNotify=true
+StartupWMClass=chromeos-capture

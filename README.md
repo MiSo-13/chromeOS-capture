@@ -11,7 +11,25 @@ ChromeOS의 기본 캡처 기능과 연동하는 PyQt6 이미지 편집기입니
 - 최초 저장 폴더 선택 후 기억, 다른 이름으로 저장, 파일명 충돌 방지
 - 캡처 전용 공유 폴더의 새 PNG 감지 및 클립보드 복사
 
-## 설치 및 실행
+## ChromeOS 설치 파일
+
+[GitHub Releases](https://github.com/MiSo-13/chromeOS-capture/releases)에서 CPU에 맞는 `.deb` 파일을 다운로드합니다. 정식 릴리즈 전에는 [Actions](https://github.com/MiSo-13/chromeOS-capture/actions)의 성공한 설치 패키지 작업에서 artifact를 내려받아 압축을 풀 수 있습니다(로그인 필요).
+
+| CPU | 설치 파일 |
+| --- | --- |
+| Intel / AMD | `chromeos-capture_0.1.0_amd64.deb` |
+| ARM64 | `chromeos-capture_0.1.0_arm64.deb` |
+
+Linux 터미널에서 `dpkg --print-architecture`로 확인한 뒤 파일을 Linux 파일 폴더에 복사하고 설치합니다.
+
+```bash
+sudo apt update
+sudo apt install ./chromeos-capture_0.1.0_amd64.deb
+```
+
+ARM64 환경에서는 파일명의 amd64를 arm64로 바꿉니다. 설치 후 앱 런처의 Linux 앱 → ChromeOS 캡처에서 실행합니다. 제거는 `sudo apt remove chromeos-capture`이며 사용자 설정과 저장된 이미지는 유지됩니다. Shelf에 앱을 고정하면 ChromeOS 기본 앱 활성화 단축키를 사용할 수 있습니다.
+
+## 소스에서 설치 및 실행
 
 ChromeOS 설정에서 Linux 개발 환경을 활성화합니다. Linux 터미널에서 다음 명령을 실행합니다.
 
@@ -64,6 +82,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest
 
 ## 제한 사항 및 후속 작업
 
-현재는 ChromeOS 실제 기기에서 검증하기 위한 초기 버전입니다. 호스트 화면 직접 캡처, 임의의 전역 단축키, 창 자동 활성화 보장, 앱 종료 뒤 클립보드 유지, 한글 IME, 멀티 모니터 및 ARM64는 검증되지 않았습니다. 앱에서 ChromeOS 캡처 기능을 직접 호출하지는 않습니다. 객체 선택/이동/크기 수정, 자르기, 모자이크, 자동 저장 옵션, 단일 인스턴스, .deb 배포는 후속 개발 범위입니다.
+현재는 ChromeOS 실제 기기에서 검증하기 위한 초기 버전입니다. 호스트 화면 직접 캡처, 임의의 전역 단축키, 창 자동 활성화 보장, 앱 종료 뒤 클립보드 유지, 한글 IME, 멀티 모니터 및 ARM64는 검증되지 않았습니다. 앱에서 ChromeOS 캡처 기능을 직접 호출하지는 않습니다. 객체 선택/이동/크기 수정, 자르기, 모자이크, 자동 저장 옵션, 단일 인스턴스는 후속 개발 범위입니다. .deb 패키징은 구성했지만 실제 ChromeOS에서 설치 검증이 필요합니다.
+
+패키지 빌드 및 릴리즈 절차는 [배포 문서](docs/release.md)를 참고하세요.
 
 기기 검증은 [PoC 체크리스트](docs/poc.md)를 참고하세요.

@@ -1,0 +1,102 @@
+name: ChromeOS 설치 패키지
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'packaging/**'
+      - 'scripts/build_deb.py'
+      - 'requirements-build.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/chromeos-release.yml'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v[0-9]*']
+    paths:
+      - 'src/**'
+      - 'packaging/**'
+      - 'scripts/build_deb.py'
+      - 'requirements-build.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/chromeos-release.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Debian (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: amd64
+          - os: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+      - name: 태그 버전 확인
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"
+          test "${GITHUB_REF_NAME}" = "v${VERSION}"
+      - name: Qt 빌드 의존성 설치
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libfontconfig1 libdbus-1-3 libxkbcommon0 desktop-file-utils
+          python -m pip install -r requirements-build.txt
+          python -m pip install --no-deps .
+      - name: 실행 파일 및 패키지 빌드
+        run: |
+          python -m PyInstaller --clean --noconfirm --onedir --name chromeos-capture --paths src src/capture_app/main.py
+          python scripts/build_deb.py --arch "${{ matrix.arch }}"
+          desktop-file-validate packaging/chromeos-capture.desktop
+          (cd dist/deb && sha256sum -c *.deb.sha256)
+      - name: 설치 및 실행 검사
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get install -y --no-install-recommends ./dist/deb/*.deb
+          test -f /usr/share/applications/chromeos-capture.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/chromeos-capture.svg
+          VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"
+          test "$(chromeos-capture --version)" = "${VERSION}"
+          chromeos-capture --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chromeos-capture-${{ matrix.arch }}
+          path: |
+            dist/deb/*.deb
+            dist/deb/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: Release 초안 생성
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: deb
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chromeos-capture-*
+          path: release
+          merge-multiple: true
+      - name: 설치 패키지 검증 및 초안 등록
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(find release -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
+          (cd release && sha256sum -c *.deb.sha256 && sha256sum *.deb > SHA256SUMS)
+          gh release create "${GITHUB_REF_NAME}" release/*.deb release/SHA256SUMS --verify-tag --draft --generate-notes --title "ChromeOS Capture ${GITHUB_REF_NAME}"
