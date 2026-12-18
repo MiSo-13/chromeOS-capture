@@ -11,7 +11,7 @@ def next_filename(directory: Path, now: datetime | None = None) -> Path:
     stem = (now or datetime.now()).strftime("Screenshot_%Y%m%d_%H%M%S")
     path = directory / f"{stem}.png"
     number = 1
-    while path.exists():
+    while path.exists() or path.is_symlink():
         path = directory / f"{stem}_{number:02d}.png"
         number += 1
     return path
