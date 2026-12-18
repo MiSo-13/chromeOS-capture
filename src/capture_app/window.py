@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
 from capture_app.capture import CaptureWatcher
 from capture_app.capture_import import read_next_capture
 from capture_app.editor import Canvas
+from capture_app.diagnostics_dialog import DiagnosticsDialog
+from capture_app.eventlog import event
 from capture_app.settings import load_settings, save_settings
 from capture_app.storage import export_png, next_filename
 from capture_app.preferences import SettingsDialog
@@ -25,6 +27,7 @@ class MainWindow(QMainWindow):
         self.settings = load_settings()
         self.watcher = None
         self.watch_error = ""
+        self.last_watch_event = None
         self.system_integration = False
         self.exiting = False
         self.tray = None
@@ -136,6 +139,7 @@ class MainWindow(QMainWindow):
         self._action(menu, "프로그램 종료", self.quit_application, "Ctrl+Q")
         help_menu = self.menuBar().addMenu("도움말")
         self._action(help_menu, "ChromeOS 캡처 연동 가이드", self.capture_help, "F1")
+        self._action(help_menu, "실행 환경 진단", self.open_diagnostics)
 
         self.addToolBarBreak()
         tools = self._toolbar("편집")
@@ -310,6 +314,7 @@ class MainWindow(QMainWindow):
         try:
             save_settings(self.settings)
         except OSError as exc:
+            event("settings.write_failed")
             QMessageBox.warning(self, "설정 저장 실패", str(exc))
 
     def enable_system_integration(self):
@@ -413,23 +418,35 @@ class MainWindow(QMainWindow):
         self.poll()
         self.confirm_timer.start()
 
+    def open_diagnostics(self):
+        dialog = DiagnosticsDialog(self.settings, self.watch_label.text(), self)
+        dialog.exec()
+
     def _update_watch_status(self):
         if not self.settings.watch_directory:
+            code = "capture.disconnected"
             label = "캡처 미연결"
             hint = "처음 사용하시나요? 캡처 연동 설정 가이드에서 공유 폴더를 연결하세요."
         elif self.watch_error:
+            code = "capture.access_error"
             label = "캡처 폴더 접근 오류"
             hint = "ChromeOS 파일 앱에서 Linux 공유 상태와 폴더 경로를 확인하세요."
         else:
+            code = "capture.watching"
             count = self.watcher.skipped_count if self.watcher is not None else 0
             label = f"캡처 감지 · 읽기 실패 {count}개" if count else "캡처 감지 중"
             hint = ("읽기 실패 파일은 유지됩니다. 설정 메뉴에서 다시 시도할 수 있습니다."
                     if count else "ChromeOS 기본 캡처 단축키를 사용하세요.")
+        # 반복 폴링에서 동일한 상태를 계속 기록하지 않습니다.
+        if code != self.last_watch_event:
+            event(code)
+            self.last_watch_event = code
         self.watch_label.setText(label)
         self.watch_label.setToolTip(self.watch_error or self.settings.watch_directory or hint)
         self.setup_hint.setText(hint)
 
     def retry_capture(self):
+        event("capture.retry")
         if self.watcher is not None:
             self.watcher.retry_failed()
         self._update_watch_status()
@@ -507,6 +524,7 @@ class MainWindow(QMainWindow):
 
     def paste_image(self):
         if self._confirm_replace() and not self._load(QApplication.clipboard().image()):
+            event("clipboard.paste_empty")
             QMessageBox.information(self, "붙여넣기", "클립보드에 이미지가 없습니다.")
 
     def _can_export(self):
@@ -521,8 +539,10 @@ class MainWindow(QMainWindow):
         try:
             QApplication.clipboard().setImage(self.canvas.result())
         except MemoryError as exc:
+            event("clipboard.copy_failed")
             self.statusBar().showMessage(f"복사 실패: {exc}")
             return False
+        event("clipboard.copy_requested")
         self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
         return True
 
@@ -567,6 +587,7 @@ class MainWindow(QMainWindow):
             path, value, image = imported.path, imported.version, imported.image
             if self._load(image):
                 self.watcher.acknowledge(path, value)
+                event("capture.imported")
                 self._update_watch_status()
                 copied = self.copy_image() if self.settings.auto_copy else False
                 saved = self._auto_save_capture()
@@ -577,6 +598,7 @@ class MainWindow(QMainWindow):
                     try:
                         self.watcher.cleanup(path, value)
                     except OSError as exc:
+                        event("capture.cleanup_failed")
                         self.statusBar().showMessage(f"원본 정리 실패: {exc}")
         except OSError as exc:
             self.watch_error = str(exc)
@@ -588,14 +610,17 @@ class MainWindow(QMainWindow):
             return True
         directory = Path(self.settings.save_directory)
         if not self.settings.save_directory or not directory.is_dir() or self._in_watch_directory(directory):
+            event("autosave.failed")
             self.statusBar().showMessage("자동 저장 실패: 저장 폴더를 확인하세요. 캡처 원본은 유지됩니다.")
             return False
         try:
             path = next_filename(directory)
             export_png(self.canvas.result(), path)
         except (OSError, MemoryError) as exc:
+            event("autosave.failed")
             self.statusBar().showMessage(f"자동 저장 실패: {exc}. 캡처 원본은 유지됩니다.")
             return False
+        event("autosave.completed")
         self.statusBar().showMessage(f"자동 저장 완료: {path}", 5000)
         return True
 
@@ -634,17 +659,20 @@ class MainWindow(QMainWindow):
 
     def _export(self, path) -> bool:
         if self._in_watch_directory(path.parent):
+            event("save.failed")
             QMessageBox.warning(self, "저장 실패", "캡처 폴더 밖에 저장해 주세요.")
             return False
         try:
             export_png(self.canvas.result(), path)
         except (OSError, MemoryError) as exc:
+            event("save.failed")
             QMessageBox.warning(self, "저장 실패", str(exc))
             return False
         self.saved_state = self.canvas.state()
         self._changed()
         self.settings.save_directory = str(path.parent)
         self._persist()
+        event("save.completed")
         self.statusBar().showMessage(f"저장 완료: {path}", 5000)
         return True
 

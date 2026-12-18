@@ -51,10 +51,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ChromeOS Capture")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--smoke-test", action="store_true", help="실행 환경 자체 검사")
+    parser.add_argument("--diagnose", action="store_true", help="GUI 없이 실행 환경 진단")
     args, qt_args = parser.parse_known_args(argv)
     if args.smoke_test:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     configure_platform()
+    if args.diagnose:
+        from capture_app.diagnostics import environment_report
+        print(environment_report(), flush=True)
+        return 0
 
     from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import QApplication
@@ -69,24 +74,39 @@ def main(argv: list[str] | None = None) -> int:
     if args.smoke_test:
         return smoke_test(app)
     from capture_app.instance import SingleInstance
+    from capture_app.eventlog import close_logging, configure_logging, event
 
     instance = SingleInstance()
+    previous_hook = sys.excepthook
     try:
         if not instance.start():
             if instance.notify_existing():
                 return 0
             print("기존 실행 중인 프로그램에 연결하지 못했습니다.", file=sys.stderr)
             return 1
+        configure_logging()
+        event("app.started")
+
+        def handle_exception(kind, value, trace):
+            event("app.unhandled_exception")
+            previous_hook(kind, value, trace)
+
+        sys.excepthook = handle_exception
         window = MainWindow()
         window.enable_system_integration()
         instance.activated.connect(window.activate_editor)
         window.show()
-        return app.exec()
+        result = app.exec()
+        event("app.exited")
+        return result
     except OSError as exc:
+        event("app.start_failed")
         print(f"프로그램 실행 실패: {exc}", file=sys.stderr)
         return 1
     finally:
+        sys.excepthook = previous_hook
         instance.close()
+        close_logging()
 
 
 if __name__ == "__main__":
