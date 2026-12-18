@@ -14,6 +14,12 @@ class Settings:
     watch_directory: str = ""
     save_directory: str = ""
     cleanup_imported: bool = False
+    last_tool: str = "rectangle"
+    stroke_color: str = "#ff3030"
+    stroke_width: int = 3
+    font_size: int = 18
+    fill: bool = False
+    opacity: int = 100
 
 
 def settings_path() -> Path:
@@ -34,6 +40,13 @@ def load_settings(path: Path | None = None) -> Settings:
         value = data.get(key)
         if type(value) is type(default):
             setattr(defaults, key, value)
+    if defaults.last_tool not in {"select", "pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text"}:
+        defaults.last_tool = "rectangle"
+    if len(defaults.stroke_color) != 7 or not defaults.stroke_color.startswith("#") or any(c not in "0123456789abcdefABCDEF" for c in defaults.stroke_color[1:]):
+        defaults.stroke_color = "#ff3030"
+    defaults.stroke_width = max(1, min(40, defaults.stroke_width))
+    defaults.font_size = max(8, min(100, defaults.font_size))
+    defaults.opacity = max(10, min(100, defaults.opacity))
     return defaults
 
 
