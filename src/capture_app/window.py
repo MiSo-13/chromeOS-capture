@@ -73,30 +73,40 @@ class MainWindow(QMainWindow):
         self.confirm_timer.timeout.connect(self.poll)
         self._start_watcher()
         if not self.settings.watch_directory:
-            self.statusBar().showMessage("캡처 폴더를 설정하거나 Ctrl+V로 이미지를 가져오세요.")
+            self.statusBar().showMessage("자동으로 가져오려면 캡처 폴더를 설정하세요.")
 
     def _empty_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(10)
         layout.addStretch()
-        title = QLabel("새로운 캡처를 시작하세요")
+        title = QLabel("화면 캡처")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         font = title.font()
         font.setPointSize(font.pointSize() + 6)
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
-        hint = QLabel("Ctrl + Shift + 창 표시 키로 ChromeOS 화면 캡처\n또는 이미지 파일을 열거나 클립보드에서 붙여넣으세요.")
+        hint = QLabel("Ctrl + Shift + 창 표시 키로 화면을 캡처하세요.")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(hint)
         self.setup_hint = QLabel()
         self.setup_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setup_hint.setWordWrap(True)
         layout.addWidget(self.setup_hint)
-        for label, callback in (("캡처 연동 설정 가이드", self.capture_help), ("이미지 열기", self.open_image),
-                                ("클립보드에서 붙여넣기", self.paste_image), ("환경 설정", self.open_settings)):
+        layout.addSpacing(6)
+        buttons = []
+        for label, callback in (("캡처 사용법", self.capture_help), ("이미지 열기", self.open_image),
+                                ("붙여넣기", self.paste_image), ("환경 설정", self.open_settings)):
             button = QPushButton(label)
             button.clicked.connect(callback)
+            buttons.append(button)
+        # 가장 긴 버튼과 현재 시스템 글꼴을 기준으로 네 버튼의 크기를 맞춥니다.
+        width = max(220, *(button.sizeHint().width() + 24 for button in buttons))
+        height = max(38, *(button.sizeHint().height() + 6 for button in buttons))
+        for button in buttons:
+            button.setFixedSize(width, height)
             layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch()
         return page
@@ -123,7 +133,7 @@ class MainWindow(QMainWindow):
 
     def _build_toolbar(self):
         toolbar = self._toolbar("파일")
-        self._action(toolbar, "캡처 안내", self.capture_help, "Ctrl+N", "capture")
+        self._action(toolbar, "캡처 사용법", self.capture_help, "Ctrl+N", "help")
         self._action(toolbar, "다음 캡처", self.next_capture, icon="next")
         self._action(toolbar, "열기", self.open_image, "Ctrl+O", "open")
         self._action(toolbar, "붙여넣기", self.paste_image, "Ctrl+V", "paste")
@@ -138,7 +148,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         self._action(menu, "프로그램 종료", self.quit_application, "Ctrl+Q")
         help_menu = self.menuBar().addMenu("도움말")
-        self._action(help_menu, "ChromeOS 캡처 연동 가이드", self.capture_help, "F1")
+        self._action(help_menu, "캡처 사용법", self.capture_help, "F1", "help")
         self._action(help_menu, "실행 환경 진단", self.open_diagnostics)
 
         self.addToolBarBreak()
@@ -426,17 +436,17 @@ class MainWindow(QMainWindow):
         if not self.settings.watch_directory:
             code = "capture.disconnected"
             label = "캡처 미연결"
-            hint = "처음 사용하시나요? 캡처 연동 설정 가이드에서 공유 폴더를 연결하세요."
+            hint = "자동으로 가져오려면 캡처 폴더를 설정하세요."
         elif self.watch_error:
             code = "capture.access_error"
             label = "캡처 폴더 접근 오류"
-            hint = "ChromeOS 파일 앱에서 Linux 공유 상태와 폴더 경로를 확인하세요."
+            hint = "파일 앱에서 캡처 폴더의 Linux 공유를 확인하세요."
         else:
             code = "capture.watching"
             count = self.watcher.skipped_count if self.watcher is not None else 0
             label = f"캡처 감지 · 읽기 실패 {count}개" if count else "캡처 감지 중"
-            hint = ("읽기 실패 파일은 유지됩니다. 설정 메뉴에서 다시 시도할 수 있습니다."
-                    if count else "ChromeOS 기본 캡처 단축키를 사용하세요.")
+            hint = ("설정 메뉴에서 캡처 감지를 다시 시도하세요."
+                    if count else "캡처한 이미지가 여기에 자동으로 열립니다.")
         # 반복 폴링에서 동일한 상태를 계속 기록하지 않습니다.
         if code != self.last_watch_event:
             event(code)
@@ -456,23 +466,24 @@ class MainWindow(QMainWindow):
 
     def capture_help(self):
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("ChromeOS 캡처 연동 가이드")
+        dialog.setWindowTitle("캡처 사용법")
+        dialog.setIcon(QMessageBox.Icon.Information)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText("ChromeOS 기본 캡처 기능을 연결하세요.")
+        dialog.setText("ChromeOS에서 캡처하면 이 앱에서 편집할 수 있습니다.")
         dialog.setInformativeText(
-            "1. ChromeOS 파일 앱의 내 파일에 CaptureTemp 등 전용 폴더를 만듭니다.\n"
-            "2. 폴더를 우클릭하고 Linux와 공유를 선택합니다.\n"
-            "3. Ctrl+Shift+창 표시 키 → 캡처 설정에서 해당 폴더를 저장 위치로 지정합니다.\n"
-            "4. 이 앱의 환경 설정에서 /mnt/chromeos/MyFiles 아래 공유 폴더를 선택합니다.\n"
-            "5. 앱을 실행한 채 새로 캡처하여 자동 가져오기를 확인합니다.\n\n"
-            "전체 화면: Ctrl+창 표시 키\n"
-            "영역/창 선택: Ctrl+Shift+창 표시 키\n"
-            "연동 없이 사용: Ctrl+V로 클립보드 이미지 붙여넣기\n"
-            "앱을 Shelf에 고정하면 ChromeOS의 앱 활성화 단축키를 사용할 수 있습니다.\n\n"
-            "ChromeOS가 먼저 캡처 파일을 생성합니다. 이 앱은 호스트의 캡처 기능을 직접 호출하지 않습니다."
+            "처음 한 번만 설정하세요.\n"
+            "1. ChromeOS 캡처 도구의 설정(톱니바퀴)에서 저장 폴더를 확인하세요.\n"
+            "2. 파일 앱에서 해당 폴더를 우클릭 → Linux와 공유.\n"
+            "3. 이 앱의 환경 설정 → 캡처 전용 폴더에서 같은 폴더를 선택하세요.\n\n"
+            "캡처 단축키\n"
+            "전체 화면: Ctrl + 창 표시 키\n"
+            "영역 / 창: Ctrl + Shift + 창 표시 키\n\n"
+            "앱을 켜 둔 상태에서 캡처하면 이미지가 자동으로 열립니다.\n"
+            "폴더 설정 없이 사용하려면 Ctrl+V로 붙여넣으세요."
         )
-        settings = dialog.addButton("환경 설정 열기", QMessageBox.ButtonRole.ActionRole)
-        dialog.addButton(QMessageBox.StandardButton.Close)
+        settings = dialog.addButton("환경 설정", QMessageBox.ButtonRole.ActionRole)
+        close = dialog.addButton("닫기", QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(close)
         dialog.exec()
         if dialog.clickedButton() == settings:
             self.open_settings()
