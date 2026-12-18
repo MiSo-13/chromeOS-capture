@@ -275,8 +275,14 @@ class MainWindow(QMainWindow):
         if self._confirm_replace() and not self._load(QApplication.clipboard().image()):
             QMessageBox.information(self, "붙여넣기", "클립보드에 이미지가 없습니다.")
 
+    def _can_export(self):
+        if self.canvas.preview is not None or self.canvas.drag_index is not None:
+            self.statusBar().showMessage("편집 중인 드래그를 완료한 후 복사 또는 저장하세요.", 4000)
+            return False
+        return not self.canvas.source.isNull()
+
     def copy_image(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         QApplication.clipboard().setImage(self.canvas.result())
         self.statusBar().showMessage("편집된 이미지를 클립보드에 복사했습니다.", 4000)
@@ -327,7 +333,7 @@ class MainWindow(QMainWindow):
             self.change_color(color.name())
 
     def save_image(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         if not self.settings.save_directory and not self.choose_save_directory():
             return
@@ -340,7 +346,7 @@ class MainWindow(QMainWindow):
         self._export(next_filename(directory))
 
     def save_as(self):
-        if self.canvas.source.isNull():
+        if not self._can_export():
             return
         directory = Path(self.settings.save_directory or Path.home())
         filename, _ = QFileDialog.getSaveFileName(self, "다른 이름으로 저장",

@@ -7,7 +7,7 @@ from math import hypot
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
-    QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF,
+    QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF,
 )
 from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QInputDialog
 
@@ -70,7 +70,7 @@ def paint_annotation(painter: QPainter, item: Annotation) -> None:
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(QColor("black") if color.lightness() > 155 else QColor("white"))
-        painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter, item.text)
+        painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter.value, item.text)
     elif item.tool == "text":
         font = QFont()
         font.setPixelSize(item.font_size)
@@ -205,6 +205,7 @@ class AnnotationLayer(QGraphicsItem):
                 image = self.canvas.composite()
             painter.drawImage(QPointF(0, 0), image)
         else:
+            painter.drawImage(QPointF(0, 0), self.canvas.source)
             for index, item in enumerate(self.canvas.annotations):
                 paint_annotation(painter, preview if index == drag and preview is not None else item)
         if preview is not None:
@@ -275,6 +276,7 @@ class Canvas(QGraphicsView):
         self.redo_items.clear()
         self.selected_index = None
         self.drag_index = None
+        self.resizing = False
         self.preview = None
         self.crop_rect = self.source.rect()
         self._composite_cache = None
@@ -286,8 +288,7 @@ class Canvas(QGraphicsView):
         self.layer = None
         self.scene().clear()
         self.scene().setSceneRect(QRectF(self.crop_rect))
-        pixmap = self.scene().addPixmap(QPixmap.fromImage(self.source.copy(self.crop_rect)))
-        pixmap.setOffset(QPointF(self.crop_rect.topLeft()))
+        # 원본과 합성 결과를 겹쳐 그리지 않아 투명 이미지의 알파값을 보존합니다.
         self.layer = AnnotationLayer(self)
         self.scene().addItem(self.layer)
         self.fit_image()
