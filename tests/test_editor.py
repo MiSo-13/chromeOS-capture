@@ -106,3 +106,43 @@ def test_crop_effects_and_numbering_history():
     assert canvas.result().width() == 40
     canvas.close()
     assert app is not None
+
+
+def test_auto_save_preserves_capture_on_failure(tmp_path, monkeypatch):
+    from capture_app.window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    watch = tmp_path / "watch"
+    watch.mkdir()
+    output = tmp_path / "output"
+    window = MainWindow()
+    window.timer.stop()
+    try:
+        window.settings.watch_directory = str(watch)
+        window.settings.save_directory = str(output)
+        window.settings.auto_copy = False
+        window.settings.auto_save = True
+        window.settings.cleanup_imported = True
+        window._start_watcher()
+        image = QImage(20, 20, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        first = watch / "first.png"
+        assert image.save(str(first))
+        window.poll()
+        window.poll()
+        assert first.exists()
+        assert not output.exists()
+
+        output.mkdir()
+        second = watch / "second.png"
+        assert image.save(str(second))
+        window.poll()
+        window.poll()
+        assert first.exists()
+        assert not second.exists()
+        [saved] = list(output.glob("*.png"))
+        assert QImage(str(saved)).size() == image.size()
+    finally:
+        window.close()
+    assert app is not None

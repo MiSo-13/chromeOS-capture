@@ -21,6 +21,9 @@ class Settings:
     fill: bool = False
     opacity: int = 100
     effect_strength: int = 20
+    theme: str = "system"
+    auto_copy: bool = True
+    auto_save: bool = False
 
 
 def settings_path() -> Path:
@@ -49,6 +52,8 @@ def load_settings(path: Path | None = None) -> Settings:
     defaults.font_size = max(8, min(100, defaults.font_size))
     defaults.opacity = max(10, min(100, defaults.opacity))
     defaults.effect_strength = max(8, min(64, defaults.effect_strength))
+    if defaults.theme not in {"system", "light", "dark"}:
+        defaults.theme = "system"
     return defaults
 
 
