@@ -55,6 +55,7 @@ def build_deb(bundle: Path, output_dir: Path, arch: str,
 
         for name, destination, mode in (
             (PACKAGE, f"usr/bin/{PACKAGE}", 0o755),
+            (f"{PACKAGE}.service", f"usr/lib/systemd/user/{PACKAGE}.service", 0o644),
             (f"{PACKAGE}.desktop", f"usr/share/applications/{PACKAGE}.desktop", 0o644),
             (f"{PACKAGE}.svg", f"usr/share/icons/hicolor/scalable/apps/{PACKAGE}.svg", 0o644),
         ):

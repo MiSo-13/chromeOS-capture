@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from capture_app.autostart import autostart_status, set_autostart
 from capture_app.export_options import DEFAULT_FILENAME_PATTERN, FORMATS, filename_stem
 from capture_app.settings import Settings
 
@@ -19,7 +20,7 @@ class SettingsDialog(QDialog):
         self.original = settings
         self.result_settings = settings
         self.setWindowTitle("환경 설정")
-        self.resize(600, 390)
+        self.resize(600, 440)
         layout = QVBoxLayout(self)
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -48,7 +49,21 @@ class SettingsDialog(QDialog):
         self.keep_running = QCheckBox("창을 닫아도 캡처 감지")
         self.keep_running.setToolTip("종료 버튼 또는 Ctrl+Q로 완전히 종료할 수 있습니다.")
         self.keep_running.setChecked(settings.keep_running)
-        form.addRow("실행", self.keep_running)
+        self.autostart_enabled = autostart_status()
+        self.auto_start = QCheckBox("Linux 환경 시작 시 자동 실행")
+        self.auto_start.setChecked(self.autostart_enabled is True)
+        self.auto_start.setEnabled(self.autostart_enabled is not None)
+        self.auto_start.setToolTip(
+            "Linux 환경이 시작되면 실행합니다. ChromeOS 부팅만으로는 실행되지 않습니다."
+            if self.autostart_enabled is not None else "설치된 ChromeOS Linux 앱과 사용자 서비스가 필요합니다."
+        )
+        self.start_in_background = QCheckBox("자동 실행 시 백그라운드에서 시작")
+        self.start_in_background.setChecked(settings.start_in_background)
+        self.start_in_background.setEnabled(self.auto_start.isChecked())
+        self.auto_start.toggled.connect(self.start_in_background.setEnabled)
+        form.addRow("실행", self.auto_start)
+        form.addRow("", self.start_in_background)
+        form.addRow("", self.keep_running)
         general_layout.addLayout(form)
         general_layout.addStretch()
         self.tabs.addTab(general, "일반")
@@ -194,11 +209,19 @@ class SettingsDialog(QDialog):
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
+        if self.autostart_enabled is not None and self.auto_start.isChecked() != self.autostart_enabled:
+            try:
+                set_autostart(self.auto_start.isChecked())
+            except OSError as exc:
+                QMessageBox.warning(self, "자동 실행 설정 실패", str(exc))
+                return
+            self.autostart_enabled = self.auto_start.isChecked()
         self.result_settings = replace(
             self.original, watch_directory=watch, save_directory=save,
             cleanup_imported=cleanup, theme=self.theme.currentData(),
             auto_copy=self.auto_copy.isChecked(), auto_save=self.auto_save.isChecked(),
-            keep_running=self.keep_running.isChecked(), save_format=image_format,
+            keep_running=self.keep_running.isChecked(),
+            start_in_background=self.start_in_background.isChecked(), save_format=image_format,
             jpg_quality=self.jpg_quality.value(), webp_quality=self.webp_quality.value(),
             filename_pattern=pattern,
         )

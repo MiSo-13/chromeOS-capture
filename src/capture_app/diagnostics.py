@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from capture_app import __version__
+from capture_app.autostart import autostart_status
 from capture_app.eventlog import logging_status, recent_events
 from capture_app.platform import is_chromeos_linux
 from capture_app.settings import Settings, load_settings
@@ -45,6 +46,7 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
     settings = settings if settings is not None else load_settings()
     requested = os.environ.get("QT_QPA_PLATFORM", "")
     backend_hint = requested if requested in {"xcb", "wayland", "wayland-egl", "offscreen", "minimal"} else ("기타 설정" if requested else "자동 선택")
+    autostart = autostart_status()
     lines = [
         "ChromeOS Capture 환경 진단",
         f"앱 버전: {__version__}",
@@ -66,6 +68,8 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
         f"자동 복사: {'켜짐' if settings.auto_copy else '꺼짐'}",
         f"자동 저장: {'켜짐' if settings.auto_save else '꺼짐'}",
         f"원본 삭제: {'켜짐' if settings.cleanup_imported else '꺼짐'}",
+        f"자동 실행: {'확인 불가' if autostart is None else ('켜짐' if autostart else '꺼짐')}",
+        f"자동 실행 시 백그라운드: {'켜짐' if settings.start_in_background else '꺼짐'}",
         f"백그라운드: {'켜짐' if settings.keep_running else '꺼짐'}",
     ]
     try:

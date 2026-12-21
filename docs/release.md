@@ -16,6 +16,7 @@ chromeos-capture
 ```
 
 PyCharm Stop, 터미널 Ctrl+C로 종료할 수 있습니다. 창 닫기 시에도 종료하려면 실행 인자에 `--no-background`를 추가하세요.
+자동 실행은 .deb 설치 앱에서만 설정할 수 있습니다.
 설정은 `~/.config/chromeos-capture/settings.json`, 로그는 `~/.local/state/chromeos-capture/logs/capture.log`에 저장됩니다. (XDG 경로 지정 시 해당 위치 사용)
 
 ## 테스트
@@ -39,10 +40,12 @@ python scripts/build_deb.py
 
 결과: `dist/deb/`의 설치 파일, 소스 목록 및 SHA-256 파일. 라이선스 원문은 설치 파일의 `/usr/share/doc/chromeos-capture/`에 포함됩니다.
 
+자동 실행이 안 되면 `systemctl --user status chromeos-capture.service`를 확인하세요.
+
 ## 릴리즈
 
 1. `src/capture_app/__init__.py`의 버전과 Git 태그 버전을 맞춥니다.
-2. main에 병합하고 태그를 푸시합니다. (예: `git tag v0.1.0 && git push origin v0.1.0`)
+2. main에 병합하고 태그를 푸시합니다. (예: `git tag v0.1.1 && git push origin v0.1.1`)
 3. 생성된 Release 초안의 설치 파일을 [실기기 점검](poc.md)하고 함께 생성된 소스 목록의 정확한 버전 및 소스 제공 여부를 확인한 뒤 공개합니다. GPLv3 소스 제공 조건에 따라 링크를 유지하고, 원본을 구할 수 없으면 직접 제공해야 합니다.
 
 Qt 버전을 변경할 때는 `packaging/licenses/qt-6.7.3/`의 고지도 갱신하세요.

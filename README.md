@@ -21,7 +21,7 @@ dpkg --print-architecture
 
 ```bash
 sudo apt update
-sudo apt install ./chromeos-capture_0.1.0_amd64.deb
+sudo apt install ./chromeos-capture_0.1.1_amd64.deb
 ```
 
 설치 후 앱 런처 → Linux 앱 → ChromeOS 캡처에서 실행하세요.
@@ -51,7 +51,9 @@ sudo apt install ./chromeos-capture_0.1.0_amd64.deb
 
 비밀번호 등 민감한 정보는 모자이크 대신 검은색 가리기를 사용하고, 원본 파일과 기존 클립보드 기록도 확인하세요.
 
-## 종료
+## 실행 및 종료
+
+환경 설정 → 일반에서 'Linux 환경 시작 시 자동 실행'을 켜면 다음 Linux 환경 시작 때 앱이 실행됩니다. ChromeOS 부팅만으로는 실행되지 않습니다. '자동 실행 시 백그라운드에서 시작'을 켜면 작은 실행 창에서 열거나 종료할 수 있습니다. 기본값은 자동 실행 꺼짐입니다.
 
 환경 설정 → 일반에서 '창을 닫아도 캡처 감지'를 켜면 창을 닫아도 캡처를 감지합니다.
 작은 실행 창 또는 트레이의 종료 버튼, Ctrl+Q로 완전히 종료할 수 있습니다. 이미지 목록은 종료하면 사라집니다.
@@ -75,7 +77,7 @@ sudo apt install ./chromeos-capture_0.1.0_amd64.deb
 - 캡처가 안 되면 도움말 → 실행 환경 진단을 확인하세요. 앱이 열리지 않으면 터미널에서 `chromeos-capture --diagnose`를 실행하세요.
 - 앱은 ChromeOS 기본 캡처와 연동하며, 화면 직접 캡처나 별도 전역 단축키는 지원하지 않습니다. 실제 기기의 창 활성화, 클립보드, 한글 입력은 환경에 따라 다를 수 있습니다.
 - 이미지는 외부로 전송하지 않습니다.
-- 제거: `sudo apt remove chromeos-capture` (설정 및 이미지 유지)
+- 제거: 자동 실행을 끄고 앱을 종료한 뒤 `sudo apt remove chromeos-capture` (설정 및 이미지 유지)
 
 [소스 실행 및 배포](docs/release.md) · [실기기 점검](docs/poc.md)
 

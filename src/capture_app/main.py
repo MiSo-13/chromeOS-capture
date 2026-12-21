@@ -61,11 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--smoke-test", action="store_true", help="실행 환경 자체 검사")
     parser.add_argument("--no-background", action="store_true", help="이번 실행에서는 창을 닫으면 종료")
+    parser.add_argument("--autostart", action="store_true", help="Linux 시작 서비스에서 실행")
     parser.add_argument("--diagnose", action="store_true", help="GUI 없이 실행 환경 진단")
     args, qt_args = parser.parse_known_args(argv)
     if args.smoke_test:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     configure_platform()
+    if args.autostart and not args.smoke_test and not args.diagnose:
+        # 화면 환경 준비 전에 GUI를 실행하지 않습니다.
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            print("자동 실행 실패: Linux 화면 환경이 준비되지 않았습니다.", file=sys.stderr)
+            return 1
     if args.diagnose:
         from capture_app.diagnostics import environment_report
         print(environment_report(), flush=True)
@@ -95,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     previous_hook = sys.excepthook
     try:
         if not instance.start():
-            if instance.notify_existing():
+            if args.autostart or instance.notify_existing():
                 return 0
             print("기존 실행 중인 프로그램에 연결하지 못했습니다.", file=sys.stderr)
             return 1
@@ -110,7 +116,10 @@ def main(argv: list[str] | None = None) -> int:
         window = MainWindow()
         window.enable_system_integration(allow_background=not args.no_background)
         instance.activated.connect(window.activate_editor)
-        window.show()
+        if args.autostart and not args.no_background and window.settings.start_in_background:
+            window.start_background()
+        else:
+            window.show()
         with SignalShutdown(window.shutdown_from_signal):
             result = app.exec()
         event("app.exited")
