@@ -304,7 +304,7 @@ class Canvas(QGraphicsView):
         margin = 6 / max(0.01, abs(self.transform().m11()))
         for index in range(len(self.annotations) - 1, -1, -1):
             item = self.annotations[index]
-            padding = max(margin, item.width / 2)
+            padding = margin if item.tool == "check" else max(margin, item.width / 2)
             if annotation_bounds(item).adjusted(-padding, -padding, padding, padding).contains(point):
                 return index
         return None
@@ -460,6 +460,8 @@ class Canvas(QGraphicsView):
         point = self._point(event)
         if self.tool == "number":
             self.add_number(point)
+        elif self.tool == "check":
+            self._append(self._annotation([point]))
         elif self.tool == "text":
             text, ok = QInputDialog.getMultiLineText(self, "텍스트 입력", "내용")
             if ok and text.strip():
@@ -534,6 +536,9 @@ class Canvas(QGraphicsView):
         event.accept()
 
     def mouseDoubleClickEvent(self, event):
+        if self.tool == "check" and event.button() == Qt.MouseButton.LeftButton:
+            self.mousePressEvent(event)
+            return
         if self.tool == "select" and event.button() == Qt.MouseButton.LeftButton:
             self.cancel_gesture()
             self.select(self._hit(self.mapToScene(event.position().toPoint())))

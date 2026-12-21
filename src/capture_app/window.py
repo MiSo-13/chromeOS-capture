@@ -280,12 +280,14 @@ class MainWindow(QMainWindow):
         group.setExclusive(True)
         for name, key in (("선택", "select"), ("펜", "pen"), ("형광펜", "highlighter"),
                           ("사각형", "rectangle"), ("타원", "ellipse"), ("직선", "line"),
-                          ("화살표", "arrow"), ("텍스트", "text"), ("번호", "number"),
+                          ("화살표", "arrow"), ("텍스트", "text"), ("번호", "number"), ("체크", "check"),
                           ("자르기", "crop"), ("모자이크", "mosaic"), ("블러", "blur"),
                           ("검은색 가리기", "redact")):
             action = self._action(tools, name, lambda checked, k=key: self.change_tool(k), icon=key, image=True)
             if key == "highlighter":
                 action.setToolTip("형광펜 (Shift: 직선)")
+            elif key == "check":
+                action.setToolTip("체크 표시 (클릭)")
             action.setCheckable(True)
             group.addAction(action)
             action.setChecked(key == self.canvas.tool)
@@ -405,13 +407,15 @@ class MainWindow(QMainWindow):
         item = self.canvas.selected_item()
         tool = item.tool if item else self.canvas.tool
         has_image = not self.canvas.source.isNull()
-        drawing = tool in {"pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number"}
+        drawing = tool in {"pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number", "check"}
         names = {"select": "선택", "pen": "펜", "highlighter": "형광펜", "rectangle": "사각형",
                  "ellipse": "타원", "line": "직선", "arrow": "화살표", "text": "텍스트", "number": "번호",
+                 "check": "체크",
                  "crop": "자르기", "mosaic": "모자이크", "blur": "블러", "redact": "검은색 가리기"}
         self.tool_label.setText(names[tool] if has_image else "이미지 없음")
-        for actions, visible in ((self.color_widgets, drawing), (self.width_widgets, drawing and tool not in {"text", "number"}),
-                                 (self.font_widgets, tool in {"text", "number"}), (self.opacity_widgets, drawing),
+        self.font_widgets[0].defaultWidget().setText(" 크기 " if tool == "check" else " 글자 크기 ")
+        for actions, visible in ((self.color_widgets, drawing), (self.width_widgets, drawing and tool not in {"text", "number", "check"}),
+                                 (self.font_widgets, tool in {"text", "number", "check"}), (self.opacity_widgets, drawing),
                                  (self.effect_widgets, tool in {"mosaic", "blur"})):
             for action in actions:
                 action.setVisible(has_image and visible)

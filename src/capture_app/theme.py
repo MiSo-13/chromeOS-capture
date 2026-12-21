@@ -49,6 +49,7 @@ PATHS = {
     "line": '<path d="M4 20L20 4"/>',
     "arrow": '<path d="M4 20L20 4m-9 0h9v9"/>',
     "text": '<path d="M4 5h16M12 5v15M8 20h8"/>',
+    "check": '<path d="M4 12l5 5L20 6"/>',
     "number": '<circle cx="12" cy="12" r="9"/><path d="M10 9l2-2v10m-3 0h6"/>',
     "rotate_left": '<path d="M3 10a9 9 0 1 1 2 7M3 3v7h7"/><rect x="9" y="9" width="7" height="7" rx="1"/>',
     "rotate_right": '<path d="M21 10a9 9 0 1 0-2 7m2-14v7h-7"/><rect x="8" y="9" width="7" height="7" rx="1"/>',

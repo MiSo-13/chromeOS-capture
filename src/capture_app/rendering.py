@@ -26,6 +26,18 @@ class Annotation:
 EFFECT_TOOLS = frozenset({"mosaic", "blur", "redact"})
 
 
+def _check_mark(item: Annotation) -> tuple[QPolygonF, float]:
+    # 글꼴 대신 선으로 그려 환경에 상관없이 같은 체크 모양을 표시합니다.
+    size = item.font_size
+    center = item.points[0]
+    points = QPolygonF([
+        center + QPointF(-size * 0.42, -size * 0.02),
+        center + QPointF(-size * 0.12, size * 0.29),
+        center + QPointF(size * 0.42, -size * 0.29),
+    ])
+    return points, max(1.0, size * 0.16)
+
+
 def paint_annotation(painter: QPainter, item: Annotation) -> None:
     painter.save()
     painter.setTransform(item.matrix, True)
@@ -57,6 +69,11 @@ def paint_annotation(painter: QPainter, item: Annotation) -> None:
                 right = QPointF(end.x() - size * ux + size * 0.45 * uy,
                                 end.y() - size * uy - size * 0.45 * ux)
                 painter.drawPolyline(QPolygonF([left, end, right]))
+    elif item.tool == "check":
+        points, width = _check_mark(item)
+        pen.setWidthF(width)
+        painter.setPen(pen)
+        painter.drawPolyline(points)
     elif item.tool == "number":
         bounds = _local_bounds(item)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -84,6 +101,9 @@ def paint_annotation(painter: QPainter, item: Annotation) -> None:
 
 def _local_bounds(item: Annotation) -> QRectF:
     """텍스트의 실제 글꼴 크기와 도형의 좌표를 사용합니다."""
+    if item.tool == "check":
+        points, width = _check_mark(item)
+        return points.boundingRect().adjusted(-width / 2, -width / 2, width / 2, width / 2)
     if item.tool == "number":
         font = QFont()
         font.setPixelSize(item.font_size)
