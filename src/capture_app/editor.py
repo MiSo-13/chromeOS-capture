@@ -13,11 +13,19 @@ from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QInput
 
 from capture_app.rendering import (
     Annotation, EFFECT_TOOLS, annotation_bounds, effect_region, move_annotation,
-    paint_annotation, render_image, resize_annotation,
+    paint_annotation, render_image, resize_annotation, transform_annotation,
 )
 
+from capture_app.geometry import ImageGeometry, geometry_operation, render_geometry
+
 RESIZABLE_TOOLS = frozenset({"rectangle", "ellipse"}) | EFFECT_TOOLS
-DocumentState = tuple[list[Annotation], QRect]
+
+
+@dataclass(frozen=True)
+class DocumentState:
+    annotations: list[Annotation]
+    crop: QRect
+    geometry: ImageGeometry
 
 
 @dataclass(eq=False)
@@ -35,7 +43,7 @@ class CanvasDocument:
         source = QImage(image)
         if source.devicePixelRatio() != 1:
             source.setDevicePixelRatio(1)
-        return cls(source, ([], source.rect()))
+        return cls(source, DocumentState([], source.rect(), ImageGeometry.initial(source)))
 
 
 class AnnotationLayer(QGraphicsItem):
@@ -103,6 +111,7 @@ class Canvas(QGraphicsView):
     changed = pyqtSignal()
     selection_changed = pyqtSignal()
     zoom_changed = pyqtSignal(float)
+    operation_failed = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -110,7 +119,9 @@ class Canvas(QGraphicsView):
         self.setRenderHints(QPainter.RenderHint.Antialiasing |
                             QPainter.RenderHint.TextAntialiasing |
                             QPainter.RenderHint.SmoothPixmapTransform)
+        self.original = QImage()
         self.source = QImage()
+        self.geometry = ImageGeometry.initial(self.original)
         self.annotations: list[Annotation] = []
         self.crop_rect = QRect()
         self.undo_items: list[DocumentState] = []
@@ -138,15 +149,22 @@ class Canvas(QGraphicsView):
 
     def snapshot(self) -> CanvasDocument:
         # 픽셀과 변경되지 않는 주석 객체는 공유하고, 편집 이력 목록만 분리합니다.
-        return CanvasDocument(QImage(self.source), self.state(), self.undo_items.copy(),
+        return CanvasDocument(QImage(self.original), self.state(), self.undo_items.copy(),
                               self.redo_items.copy(), self.fit_mode, self.transform().m11(),
                               self.mapToScene(self.viewport().rect().center()))
 
-    def restore_document(self, document: CanvasDocument) -> None:
-        annotations, crop = document.state
-        self.source = QImage(document.source)
-        self.annotations = annotations.copy()
-        self.crop_rect = QRect(crop)
+    def restore_document(self, document: CanvasDocument) -> bool:
+        state = document.state
+        try:
+            source = render_geometry(document.source, state.geometry)
+        except MemoryError as exc:
+            self.operation_failed.emit(str(exc))
+            return False
+        self.original = QImage(document.source)
+        self.source = source
+        self.geometry = state.geometry
+        self.annotations = state.annotations.copy()
+        self.crop_rect = QRect(state.crop)
         self.undo_items = document.undo_items.copy()
         self.redo_items = document.redo_items.copy()
         self.has_effects = any(item.tool in EFFECT_TOOLS for item in self.annotations)
@@ -159,6 +177,7 @@ class Canvas(QGraphicsView):
             self.centerOn(document.center)
         self.changed.emit()
         self.selection_changed.emit()
+        return True
 
     def thumbnail(self, size: QSize) -> QImage:
         if self.source.isNull():
@@ -198,7 +217,7 @@ class Canvas(QGraphicsView):
         self.fit_image()
 
     def state(self) -> DocumentState:
-        return self.annotations.copy(), QRect(self.crop_rect)
+        return DocumentState(self.annotations.copy(), QRect(self.crop_rect), self.geometry)
 
     def composite(self) -> QImage:
         if self._composite_cache is None:
@@ -277,15 +296,26 @@ class Canvas(QGraphicsView):
         return Annotation(self.tool, tuple(points), self.color, width, text,
                           self.font_size, self.fill, self.opacity, self.effect_strength)
 
-    def _restore(self, state: DocumentState) -> None:
-        annotations, crop = state
-        changed_crop = crop != self.crop_rect
-        if annotations != self.annotations:
-            self.annotations = annotations.copy()
+    def _prepare_state(self, state: DocumentState) -> QImage | None:
+        if state.geometry == self.geometry:
+            return self.source
+        try:
+            return render_geometry(self.original, state.geometry)
+        except MemoryError as exc:
+            self.operation_failed.emit(str(exc))
+            return None
+
+    def _restore(self, state: DocumentState, source: QImage) -> None:
+        geometry_changed = state.geometry != self.geometry
+        changed_crop = state.crop != self.crop_rect
+        if geometry_changed or state.annotations != self.annotations:
+            self.annotations = state.annotations.copy()
             self.has_effects = any(item.tool in EFFECT_TOOLS for item in self.annotations)
             self._composite_cache = None
-        self.crop_rect = QRect(crop)
-        if changed_crop:
+        self.source = source
+        self.geometry = state.geometry
+        self.crop_rect = QRect(state.crop)
+        if changed_crop or geometry_changed:
             self.selected_index = None
             self._rebuild_scene()
             self.selection_changed.emit()
@@ -293,16 +323,36 @@ class Canvas(QGraphicsView):
             self.layer.update()
         self.changed.emit()
 
-    def _commit(self, annotations: list[Annotation], crop: QRect | None = None) -> None:
-        next_state = annotations, QRect(self.crop_rect if crop is None else crop)
+    def _commit(self, annotations: list[Annotation], crop: QRect | None = None,
+                geometry: ImageGeometry | None = None) -> bool:
+        next_state = DocumentState(annotations, QRect(self.crop_rect if crop is None else crop),
+                                   self.geometry if geometry is None else geometry)
         if next_state == self.state():
-            return
-        # 자르기 역시 원본을 유지하며 좌표와 주석 목록만 이력에 저장합니다.
+            return False
+        source = self._prepare_state(next_state)
+        if source is None:
+            return False
+        # 원본 픽셀 데이터는 한 장만 보관하고, 변환 정보와 주석만 이력에 저장합니다.
         self.undo_items.append(self.state())
         if len(self.undo_items) > 100:
             self.undo_items.pop(0)
         self.redo_items.clear()
-        self._restore(next_state)
+        self._restore(next_state, source)
+        return True
+
+    def transform_image(self, operation: str, size: QSize | None = None) -> bool:
+        if self.source.isNull() or self.preview is not None or self.drag_index is not None:
+            return False
+        if operation == "resize" and size == self.crop_rect.size():
+            return False
+        try:
+            matrix, target = geometry_operation(self.crop_rect, operation, size)
+            geometry = self.geometry.transformed(self.crop_rect, matrix, target)
+        except ValueError as exc:
+            self.operation_failed.emit(str(exc))
+            return False
+        annotations = [transform_annotation(item, matrix) for item in self.annotations]
+        return self._commit(annotations, QRect(0, 0, target.width(), target.height()), geometry)
 
     def crop_to(self, area: QRectF) -> None:
         rect = area.normalized().toAlignedRect().intersected(self.crop_rect)
@@ -443,16 +493,20 @@ class Canvas(QGraphicsView):
     def undo(self):
         self.cancel_gesture()
         if self.undo_items:
-            self.redo_items.append(self.state())
-            self.select(None)
-            self._restore(self.undo_items.pop())
+            source = self._prepare_state(self.undo_items[-1])
+            if source is not None:
+                self.redo_items.append(self.state())
+                self.select(None)
+                self._restore(self.undo_items.pop(), source)
 
     def redo(self):
         self.cancel_gesture()
         if self.redo_items:
-            self.undo_items.append(self.state())
-            self.select(None)
-            self._restore(self.redo_items.pop())
+            source = self._prepare_state(self.redo_items[-1])
+            if source is not None:
+                self.undo_items.append(self.state())
+                self.select(None)
+                self._restore(self.redo_items.pop(), source)
 
     def result(self) -> QImage:
         if self.source.isNull():

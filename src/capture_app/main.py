@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ChromeOS Capture")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--smoke-test", action="store_true", help="실행 환경 자체 검사")
+    parser.add_argument("--no-background", action="store_true", help="이번 실행에서는 창을 닫으면 종료")
     parser.add_argument("--diagnose", action="store_true", help="GUI 없이 실행 환경 진단")
     args, qt_args = parser.parse_known_args(argv)
     if args.smoke_test:
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         print(environment_report(), flush=True)
         return 0
 
-    from PyQt6.QtGui import QIcon
+    from PyQt6.QtGui import QColor, QIcon
     from PyQt6.QtWidgets import QApplication
     from capture_app.window import MainWindow
 
@@ -69,11 +70,16 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("ChromeOS Capture")
     app.setApplicationVersion(__version__)
     app.setDesktopFileName("chromeos-capture")
-    app.setWindowIcon(QIcon.fromTheme("chromeos-capture"))
+    icon = QIcon.fromTheme("chromeos-capture")
+    if icon.isNull():
+        from capture_app.theme import tool_icon
+        icon = tool_icon("capture", QColor("#4285f4"))
+    app.setWindowIcon(icon)
 
     if args.smoke_test:
         return smoke_test(app)
     from capture_app.instance import SingleInstance
+    from capture_app.shutdown import SignalShutdown
     from capture_app.eventlog import close_logging, configure_logging, event
 
     instance = SingleInstance()
@@ -93,12 +99,16 @@ def main(argv: list[str] | None = None) -> int:
 
         sys.excepthook = handle_exception
         window = MainWindow()
-        window.enable_system_integration()
+        window.enable_system_integration(allow_background=not args.no_background)
         instance.activated.connect(window.activate_editor)
         window.show()
-        result = app.exec()
+        with SignalShutdown(window.shutdown_from_signal):
+            result = app.exec()
         event("app.exited")
         return result
+    except KeyboardInterrupt:
+        event("app.exited")
+        return 130
     except OSError as exc:
         event("app.start_failed")
         print(f"프로그램 실행 실패: {exc}", file=sys.stderr)

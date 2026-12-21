@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from PyQt6.QtCore import QPointF, QRectF
@@ -125,7 +127,7 @@ def test_history_byte_limit_does_not_partially_evict():
     history = CaptureHistory(max_images=20, max_source_bytes=source.sizeInBytes() * 2)
     clean = history.append(source, "이미지")
     dirty = history.append(source, "이미지")
-    dirty.document.state = ([Annotation("number", (QPointF(),), "#000000", 2, "1")], source.rect())
+    dirty.document.state = replace(dirty.document.state, annotations=[Annotation("number", (QPointF(),), "#000000", 2, "1")])
     large = image(width=20, height=10)
     assert history.append(large, "캡처") is None
     assert history.entries == [clean, dirty]
