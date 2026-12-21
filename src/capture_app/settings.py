@@ -61,7 +61,7 @@ def load_settings(path: Path | None = None) -> Settings:
         value = data.get(key)
         if type(value) is type(default):
             setattr(defaults, key, value)
-    if defaults.last_tool not in {"select", "pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number", "crop", "mosaic", "blur", "redact"}:
+    if defaults.last_tool not in {"select", "pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number", "check", "crop", "mosaic", "blur", "redact"}:
         defaults.last_tool = "rectangle"
     if len(defaults.stroke_color) != 7 or not defaults.stroke_color.startswith("#") or any(c not in "0123456789abcdefABCDEF" for c in defaults.stroke_color[1:]):
         defaults.stroke_color = "#ff3030"
