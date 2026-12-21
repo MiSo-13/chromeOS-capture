@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor, QImage, QPainter, QPen,
 )
@@ -20,13 +20,32 @@ RESIZABLE_TOOLS = frozenset({"rectangle", "ellipse"}) | EFFECT_TOOLS
 DocumentState = tuple[list[Annotation], QRect]
 
 
+@dataclass(eq=False)
+class CanvasDocument:
+    source: QImage
+    state: DocumentState
+    undo_items: list[DocumentState] = field(default_factory=list)
+    redo_items: list[DocumentState] = field(default_factory=list)
+    fit_mode: bool = True
+    zoom: float = 1.0
+    center: QPointF = field(default_factory=QPointF)
+
+    @classmethod
+    def new(cls, image: QImage) -> CanvasDocument:
+        source = QImage(image)
+        if source.devicePixelRatio() != 1:
+            source.setDevicePixelRatio(1)
+        return cls(source, ([], source.rect()))
+
+
 class AnnotationLayer(QGraphicsItem):
     def __init__(self, canvas: Canvas):
         super().__init__()
         self.canvas = canvas
+        self.bounds = QRectF(canvas.crop_rect)
 
     def boundingRect(self) -> QRectF:
-        return QRectF(self.canvas.sceneRect())
+        return QRectF(self.bounds)
 
     def paint(self, painter, option, widget=None):
         painter.save()
@@ -115,23 +134,59 @@ class Canvas(QGraphicsView):
         self.setBackgroundBrush(QColor("#303238"))
 
     def set_image(self, image: QImage) -> None:
-        # QImage의 암시적 공유를 사용하되 수정 시에는 Qt가 데이터를 분리합니다.
-        self.source = QImage(image)
-        if self.source.devicePixelRatio() != 1:
-            self.source.setDevicePixelRatio(1)
-        self.annotations.clear()
-        self.has_effects = False
-        self.undo_items.clear()
-        self.redo_items.clear()
+        self.restore_document(CanvasDocument.new(image))
+
+    def snapshot(self) -> CanvasDocument:
+        # 픽셀과 변경되지 않는 주석 객체는 공유하고, 편집 이력 목록만 분리합니다.
+        return CanvasDocument(QImage(self.source), self.state(), self.undo_items.copy(),
+                              self.redo_items.copy(), self.fit_mode, self.transform().m11(),
+                              self.mapToScene(self.viewport().rect().center()))
+
+    def restore_document(self, document: CanvasDocument) -> None:
+        annotations, crop = document.state
+        self.source = QImage(document.source)
+        self.annotations = annotations.copy()
+        self.crop_rect = QRect(crop)
+        self.undo_items = document.undo_items.copy()
+        self.redo_items = document.redo_items.copy()
+        self.has_effects = any(item.tool in EFFECT_TOOLS for item in self.annotations)
         self.selected_index = None
-        self.drag_index = None
-        self.resizing = False
-        self.preview = None
-        self.crop_rect = self.source.rect()
+        self.cancel_gesture()
         self._composite_cache = None
         self._rebuild_scene()
+        if not document.fit_mode and not self.source.isNull():
+            self.set_zoom(document.zoom)
+            self.centerOn(document.center)
         self.changed.emit()
         self.selection_changed.emit()
+
+    def thumbnail(self, size: QSize) -> QImage:
+        if self.source.isNull():
+            return QImage()
+        # 효과가 없으면 작은 이미지에 직접 주석을 그려 전체 해상도의 합성을 피합니다.
+        target = self.crop_rect.size()
+        target.scale(size, Qt.AspectRatioMode.KeepAspectRatio)
+        thumb = QImage(max(1, target.width()), max(1, target.height()),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        if thumb.isNull():
+            return QImage()
+        thumb.fill(Qt.GlobalColor.transparent)
+        image = self.composite() if self.has_effects else self.source
+        painter = QPainter(thumb)
+        try:
+            painter.setRenderHints(QPainter.RenderHint.Antialiasing |
+                                   QPainter.RenderHint.TextAntialiasing |
+                                   QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(QRectF(thumb.rect()), image, QRectF(self.crop_rect))
+            if not self.has_effects:
+                painter.scale(thumb.width() / self.crop_rect.width(),
+                              thumb.height() / self.crop_rect.height())
+                painter.translate(-self.crop_rect.x(), -self.crop_rect.y())
+                for item in self.annotations:
+                    paint_annotation(painter, item)
+        finally:
+            painter.end()
+        return thumb
 
     def _rebuild_scene(self) -> None:
         self.layer = None
