@@ -8,7 +8,9 @@ from PyQt6.QtGui import QImage, QImageWriter, QPainter
 
 from capture_app.export_options import (
     DEFAULT_FILENAME_PATTERN, DEFAULT_FORMAT, DEFAULT_QUALITY, FORMATS, filename_stem,
+    format_from_path,
 )
+from capture_app.webp_codec import encode_webp, read_webp
 
 
 def next_filename(directory: Path, now: datetime | None = None, *,
@@ -23,6 +25,12 @@ def next_filename(directory: Path, now: datetime | None = None, *,
         path = directory / f"{stem}_{number:02d}{extension}"
         number += 1
     return path
+
+
+def read_image(path: Path) -> QImage:
+    if format_from_path(path) == "webp":
+        return read_webp(path)
+    return QImage(str(path))
 
 
 def _flatten_jpg(image: QImage) -> QImage:
@@ -52,15 +60,21 @@ def export_image(image: QImage, path: Path, image_format: str, quality: int = DE
         raise ValueError("이미지 품질은 1~100 사이여야 합니다.")
     if image_format == "jpg":
         image = _flatten_jpg(image)
+    encoded = encode_webp(image, quality) if image_format == "webp" else None
     output = QSaveFile(str(path))
     if not output.open(QIODevice.OpenModeFlag.WriteOnly):
         raise OSError(output.errorString())
-    writer = QImageWriter(output, FORMATS[image_format].codec)
-    if image_format != "png":
-        writer.setQuality(quality)
-    if not writer.write(image):
-        output.cancelWriting()
-        raise OSError(f"{FORMATS[image_format].label} 저장 실패: {writer.errorString()}")
+    if encoded is not None:
+        if output.write(encoded) != len(encoded):
+            output.cancelWriting()
+            raise OSError(output.errorString())
+    else:
+        writer = QImageWriter(output, FORMATS[image_format].codec)
+        if image_format == "jpg":
+            writer.setQuality(quality)
+        if not writer.write(image):
+            output.cancelWriting()
+            raise OSError(f"{FORMATS[image_format].label} 저장 실패: {writer.errorString()}")
     if not output.commit():
         raise OSError(output.errorString())
 

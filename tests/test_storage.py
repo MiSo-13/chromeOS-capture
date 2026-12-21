@@ -6,7 +6,7 @@ import pytest
 from PyQt6.QtGui import QColor, QImage, QImageReader
 
 from capture_app.export_options import filename_stem, format_path
-from capture_app.storage import export_image, next_filename
+from capture_app.storage import export_image, next_filename, read_image
 
 
 @pytest.mark.parametrize("image_format, extension, codec", [
@@ -22,8 +22,11 @@ def test_export_formats_and_transparency(tmp_path, image_format, extension, code
             image.setPixelColor(x, y, QColor(255, 0, 0, 255))
     path = tmp_path / f"capture{extension}"
     export_image(image, path, image_format, 90)
-    assert bytes(QImageReader.imageFormat(str(path))) == codec
-    result = QImage(str(path))
+    if image_format == "webp":
+        assert path.read_bytes()[8:12] == b"WEBP"
+    else:
+        assert bytes(QImageReader.imageFormat(str(path))) == codec
+    result = read_image(path)
     assert result.size() == image.size()
     if image_format == "jpg":
         assert result.pixelColor(20, 50) == QColor("white")
@@ -45,7 +48,7 @@ def test_quality_changes_encoded_size(tmp_path, image_format):
     export_image(image, low, image_format, 15)
     export_image(image, high, image_format, 95)
     assert low.stat().st_size < high.stat().st_size
-    assert QImage(str(low)).size() == QImage(str(high)).size() == image.size()
+    assert read_image(low).size() == read_image(high).size() == image.size()
 
 
 def test_custom_filename_and_collisions(tmp_path):
@@ -94,11 +97,11 @@ def test_failed_encoding_preserves_existing_file(tmp_path, monkeypatch):
 
     image = QImage(10, 10, QImage.Format.Format_RGB32)
     image.fill(QColor("white"))
-    path = tmp_path / "existing.webp"
+    path = tmp_path / "existing.jpg"
     path.write_bytes(b"original")
     monkeypatch.setattr(storage, "QImageWriter", FailingWriter)
     with pytest.raises(OSError):
-        export_image(image, path, "webp")
+        export_image(image, path, "jpg")
     assert path.read_bytes() == b"original"
 
 
@@ -115,3 +118,18 @@ def test_export_rejects_mismatched_extension_and_symlink(tmp_path):
     with pytest.raises(OSError):
         export_image(image, path, "png")
     assert target.read_bytes() == b"existing"
+
+def test_webp_encoding_failure_preserves_existing_file(tmp_path, monkeypatch):
+    from capture_app import storage
+
+    def fail(*args):
+        raise OSError("encoder failure")
+
+    image = QImage(10, 10, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    path = tmp_path / "existing.webp"
+    path.write_bytes(b"original")
+    monkeypatch.setattr(storage, "encode_webp", fail)
+    with pytest.raises(OSError):
+        export_image(image, path, "webp")
+    assert path.read_bytes() == b"original"

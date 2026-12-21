@@ -22,7 +22,7 @@ from capture_app.diagnostics_dialog import DiagnosticsDialog
 from capture_app.eventlog import event
 from capture_app.settings import load_settings, save_settings
 from capture_app.export_options import FORMATS, format_from_path, format_path
-from capture_app.storage import export_image, next_filename
+from capture_app.storage import export_image, next_filename, read_image
 from capture_app.preferences import SettingsDialog
 from capture_app.resize_dialog import ResizeDialog
 from capture_app.theme import theme_palette, tool_icon
@@ -738,7 +738,7 @@ class MainWindow(QMainWindow):
     def open_image(self):
         filename, _ = QFileDialog.getOpenFileName(self, "이미지 열기", "", "이미지 (*.png *.jpg *.jpeg *.webp *.bmp)")
         if filename:
-            image = QImage(filename)
+            image = read_image(Path(filename))
             if image.isNull():
                 QMessageBox.warning(self, "열기 실패", "이미지를 읽을 수 없습니다.")
             else:

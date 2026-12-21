@@ -8,7 +8,7 @@ from capture_app.editor import Annotation
 from capture_app.export_options import FORMATS
 from capture_app.preferences import SettingsDialog
 from capture_app.settings import Settings, load_settings
-from capture_app.storage import export_image
+from capture_app.storage import export_image, read_image
 from capture_app.window import MainWindow
 
 
@@ -98,7 +98,8 @@ def test_ctrl_s_and_save_as_use_format_and_its_quality(tmp_path, window, monkeyp
     monkeypatch.setattr(QFileDialog, "getSaveFileName", choose_file)
     window.save_as()
     assert calls[-1] == (tmp_path / "other.webp", "webp", 82)
-    assert bytes(QImageReader.imageFormat(str(tmp_path / "other.webp"))) == b"webp"
+    assert (tmp_path / "other.webp").read_bytes()[8:12] == b"WEBP"
+    assert read_image(tmp_path / "other.webp").size() == image().size()
     assert not (tmp_path / "other.png").exists()
     assert load_settings().save_format == "jpg"  # 일회성 형식 선택은 기본값을 바꾸지 않습니다.
     assert window.save_image()
@@ -165,4 +166,5 @@ def test_autosave_respects_clipboard_first_and_retains_original_on_failure(tmp_p
     assert not second.exists()
     [saved] = list(output.iterdir())
     assert saved.name == "auto.webp"
-    assert bytes(QImageReader.imageFormat(str(saved))) == b"webp"
+    assert saved.read_bytes()[8:12] == b"WEBP"
+    assert read_image(saved).size() == image().size()

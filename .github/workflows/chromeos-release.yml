@@ -73,9 +73,11 @@ jobs:
           test -f /usr/share/applications/chromeos-capture.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/chromeos-capture.svg
           VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"
-          test "$(chromeos-capture --version)" = "${VERSION}"
-          timeout --kill-after=5s 30s chromeos-capture --diagnose
-          timeout --kill-after=5s 30s chromeos-capture --smoke-test
+          test "$(/usr/bin/chromeos-capture --version)" = "${VERSION}"
+          report="$(timeout --kill-after=5s 30s /usr/bin/chromeos-capture --diagnose)"
+          printf '%s\n' "$report"
+          grep -q '배포 실행 파일: 있음' <<< "$report"
+          timeout --kill-after=5s 30s /usr/bin/chromeos-capture --smoke-test
       - uses: actions/upload-artifact@v4
         with:
           name: chromeos-capture-${{ matrix.arch }}
