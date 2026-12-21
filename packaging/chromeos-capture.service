@@ -1,0 +1,13 @@
+[Unit]
+Description=ChromeOS Capture
+After=sommelier@0.service sommelier-x@0.service sommelier@1.service sommelier-x@1.service cros-garcon.service
+ConditionPathIsExecutable=/usr/bin/chromeos-capture
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/chromeos-capture --autostart
+Restart=no
+SuccessExitStatus=130 143
+
+[Install]
+WantedBy=default.target

@@ -42,6 +42,7 @@ class MainWindow(QMainWindow):
         self.tray = None
         self.background_indicator = None
         self.backgrounded = False
+        self.background_start = False
         self.external_shutdown = False
         self.dirty = False
         self.history = CaptureHistory()
@@ -483,6 +484,17 @@ class MainWindow(QMainWindow):
         QApplication.instance().setQuitOnLastWindowClosed(False)
         self._sync_tray()
 
+    def start_background(self):
+        if not self.system_integration or not self.allow_background:
+            self.show()
+            return
+        self.background_start = True
+        self.backgrounded = True
+        self._sync_tray()
+
+    def _background_controls_enabled(self):
+        return self.allow_background and (self.settings.keep_running or self.background_start)
+
     def _background_enabled(self):
         return self.allow_background and self.settings.keep_running
 
@@ -493,7 +505,7 @@ class MainWindow(QMainWindow):
     def _sync_tray(self):
         if not self.system_integration:
             return
-        if not self._background_enabled() or not QSystemTrayIcon.isSystemTrayAvailable():
+        if not self._background_controls_enabled() or not QSystemTrayIcon.isSystemTrayAvailable():
             if self.tray is not None:
                 self.tray.hide()
         else:
@@ -515,7 +527,7 @@ class MainWindow(QMainWindow):
         return is_chromeos_linux() or self.tray is None or not self.tray.isVisible()
 
     def _sync_background_indicator(self):
-        visible = (self.system_integration and self._background_enabled()
+        visible = (self.system_integration and self._background_controls_enabled()
                    and self.backgrounded and not self.exiting and self._needs_indicator())
         if not visible:
             if self.background_indicator is not None:
@@ -565,7 +577,8 @@ class MainWindow(QMainWindow):
         if self.external_shutdown:
             return
         self.backgrounded = False
-        self._sync_background_indicator()
+        self.background_start = False
+        self._sync_tray()
         # 최소화만 해제하고 기존 최대화 상태 및 편집 내용을 유지합니다.
         if self.isMinimized():
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)

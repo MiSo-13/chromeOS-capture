@@ -75,6 +75,7 @@ jobs:
           test -s /usr/share/doc/chromeos-capture/LICENSE
           test -s /usr/share/doc/chromeos-capture/THIRD_PARTY_NOTICES.md
           cmp dist/deb/*.sources.txt /usr/share/doc/chromeos-capture/SOURCES.txt
+          test -s /usr/lib/systemd/user/chromeos-capture.service
           test -f /usr/share/applications/chromeos-capture.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/chromeos-capture.svg
           VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"

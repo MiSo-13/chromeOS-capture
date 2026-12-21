@@ -29,6 +29,7 @@ class Settings:
     auto_copy: bool = True
     auto_save: bool = False
     keep_running: bool = False
+    start_in_background: bool = True
     save_format: str = DEFAULT_FORMAT
     jpg_quality: int = DEFAULT_QUALITY
     webp_quality: int = DEFAULT_QUALITY
