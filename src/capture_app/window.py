@@ -21,7 +21,8 @@ from capture_app.rendering import render_image
 from capture_app.diagnostics_dialog import DiagnosticsDialog
 from capture_app.eventlog import event
 from capture_app.settings import load_settings, save_settings
-from capture_app.storage import export_png, next_filename
+from capture_app.export_options import FORMATS, format_from_path, format_path
+from capture_app.storage import export_image, next_filename
 from capture_app.preferences import SettingsDialog
 from capture_app.resize_dialog import ResizeDialog
 from capture_app.theme import theme_palette, tool_icon
@@ -877,9 +878,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("자동 저장 실패: 저장 폴더를 확인하세요. 캡처 원본은 유지됩니다.")
             return False
         try:
-            path = next_filename(directory)
-            export_png(image, path)
-        except (OSError, MemoryError) as exc:
+            path = self._next_save_path(directory)
+            image_format = self.settings.save_format
+            export_image(image, path, image_format, self.settings.quality_for(image_format))
+        except (OSError, MemoryError, ValueError) as exc:
             event("autosave.failed")
             self.statusBar().showMessage(f"자동 저장 실패: {exc}. 캡처 원본은 유지됩니다.")
             return False
@@ -900,6 +902,10 @@ class MainWindow(QMainWindow):
         if color.isValid():
             self.change_color(color.name())
 
+    def _next_save_path(self, directory):
+        return next_filename(directory, image_format=self.settings.save_format,
+                             pattern=self.settings.filename_pattern)
+
     def save_image(self) -> bool:
         if not self._can_export():
             return False
@@ -911,21 +917,44 @@ class MainWindow(QMainWindow):
             if not self.choose_save_directory():
                 return False
             directory = Path(self.settings.save_directory)
-        return self._export(next_filename(directory))
+        try:
+            path = self._next_save_path(directory)
+        except (OSError, ValueError) as exc:
+            event("save.failed")
+            QMessageBox.warning(self, "저장 실패", str(exc))
+            return False
+        return self._export(path)
 
     def save_as(self):
         if not self._can_export():
             return
         directory = Path(self.settings.save_directory or Path.home())
-        filename, _ = QFileDialog.getSaveFileName(self, "다른 이름으로 저장",
-                                                 str(next_filename(directory)), "PNG (*.png)")
-        if filename:
-            path = Path(filename)
-            if path.suffix.lower() != ".png":
-                path = path.with_suffix(path.suffix + ".png")
-                if path.exists() and QMessageBox.question(self, "덮어쓰기", f"{path.name} 파일을 덮어쓸까요?") != QMessageBox.StandardButton.Yes:
-                    return
-            self._export(path)
+        if not directory.is_dir():
+            directory = Path.home()
+        try:
+            suggested = self._next_save_path(directory).with_suffix("")
+        except (OSError, ValueError) as exc:
+            event("save.failed")
+            QMessageBox.warning(self, "저장 실패", str(exc))
+            return
+        filters = {spec.file_filter: key for key, spec in FORMATS.items()}
+        filename, selected = QFileDialog.getSaveFileName(
+            self, "다른 이름으로 저장", str(suggested), ";;".join(filters),
+            FORMATS[self.settings.save_format].file_filter,
+            QFileDialog.Option.DontConfirmOverwrite,
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        image_format = filters.get(selected) or format_from_path(path) or self.settings.save_format
+        path = format_path(path, image_format)
+        # 필터에서 형식을 변경하면 확장자가 달라질 수 있으므로 최종 경로를 확인합니다.
+        if path.exists() or path.is_symlink():
+            if QMessageBox.question(self, "덮어쓰기", f"{path.name} 파일을 덮어쓸까요?",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        self._export(path)
 
     def _export(self, path) -> bool:
         if self._in_watch_directory(path.parent):
@@ -933,8 +962,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "저장 실패", "캡처 폴더 밖에 저장해 주세요.")
             return False
         try:
-            export_png(self.canvas.result(), path)
-        except (OSError, MemoryError) as exc:
+            image_format = format_from_path(path)
+            if image_format is None:
+                raise ValueError("지원하지 않는 저장 형식입니다.")
+            export_image(self.canvas.result(), path, image_format, self.settings.quality_for(image_format))
+        except (OSError, MemoryError, ValueError) as exc:
             event("save.failed")
             QMessageBox.warning(self, "저장 실패", str(exc))
             return False

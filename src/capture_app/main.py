@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from capture_app import __version__
@@ -12,6 +13,8 @@ from capture_app.platform import configure_platform
 def smoke_test(app) -> int:
     """별도 사용자 설정에 영향을 주지 않고 창과 렌더링을 검사합니다."""
     from PyQt6.QtGui import QColor, QImage
+    from capture_app.export_options import FORMATS
+    from capture_app.storage import export_image
     from capture_app.window import MainWindow
 
     previous_config = os.environ.get("XDG_CONFIG_HOME")
@@ -31,6 +34,12 @@ def smoke_test(app) -> int:
                     raise RuntimeError("이미지 렌더링 크기가 일치하지 않습니다.")
                 if window.dirty:
                     raise RuntimeError("테스트 이미지가 변경된 상태입니다.")
+                # 배포 파일에 JPEG/WebP 이미지 플러그인까지 포함되었는지 실제 인코딩으로 검사합니다.
+                for key, spec in FORMATS.items():
+                    path = Path(config) / f"format-test{spec.extension}"
+                    export_image(window.canvas.result(), path, key)
+                    if QImage(str(path)).size() != image.size():
+                        raise RuntimeError(f"{spec.label} 저장 및 읽기 검사 실패")
                 if not window.close():
                     raise RuntimeError("테스트 창을 닫지 못했습니다.")
                 print("실행 검사 통과", flush=True)
