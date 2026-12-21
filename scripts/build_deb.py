@@ -13,6 +13,8 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from collect_licenses import collect_licenses, remove_unused_pdf
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "chromeos-capture"
@@ -31,7 +33,8 @@ def version() -> str:
     return runpy.run_path(str(ROOT / "src/capture_app/__init__.py"))["__version__"]
 
 
-def build_deb(bundle: Path, output_dir: Path, arch: str) -> Path:
+def build_deb(bundle: Path, output_dir: Path, arch: str,
+              toc_dir: Path = ROOT / "build" / PACKAGE, strict: bool = False) -> Path:
     host = ARCHITECTURES.get(platform.machine().lower())
     if host != arch or host is None:
         raise ValueError(f"빌드 환경({host})과 패키지 아키텍처({arch})가 다릅니다.")
@@ -47,6 +50,8 @@ def build_deb(bundle: Path, output_dir: Path, arch: str) -> Path:
         binary = root / "opt" / PACKAGE
         binary.parent.mkdir(parents=True)
         shutil.copytree(bundle, binary, symlinks=True)
+        remove_unused_pdf(binary)
+        sources = collect_licenses(binary, toc_dir, root / "usr/share/doc" / PACKAGE, strict)
 
         for name, destination, mode in (
             (PACKAGE, f"usr/bin/{PACKAGE}", 0o755),
@@ -78,6 +83,7 @@ def build_deb(bundle: Path, output_dir: Path, arch: str) -> Path:
             check=True,
         )
 
+    output.with_suffix(".sources.txt").write_text(sources, encoding="utf-8")
     with output.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     output.with_suffix(".deb.sha256").write_text(
@@ -92,9 +98,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist/deb")
     parser.add_argument("--arch", choices=tuple(ARCHITECTURES.values()),
                         default=ARCHITECTURES.get(platform.machine().lower()))
+    parser.add_argument("--toc-dir", type=Path, default=ROOT / "build" / PACKAGE)
+    parser.add_argument("--strict-licenses", action="store_true")
     args = parser.parse_args()
     try:
-        print(build_deb(args.bundle, args.output_dir, args.arch))
+        print(build_deb(args.bundle, args.output_dir, args.arch, args.toc_dir, args.strict_licenses))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     return 0

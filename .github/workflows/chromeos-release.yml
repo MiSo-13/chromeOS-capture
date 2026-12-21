@@ -5,7 +5,8 @@ on:
     paths:
       - 'src/**'
       - 'packaging/**'
-      - 'scripts/build_deb.py'
+      - 'scripts/**'
+      - 'LICENSE'
       - 'requirements-build.txt'
       - 'pyproject.toml'
       - '.github/workflows/chromeos-release.yml'
@@ -16,7 +17,8 @@ on:
     paths:
       - 'src/**'
       - 'packaging/**'
-      - 'scripts/build_deb.py'
+      - 'scripts/**'
+      - 'LICENSE'
       - 'requirements-build.txt'
       - 'pyproject.toml'
       - '.github/workflows/chromeos-release.yml'
@@ -62,7 +64,7 @@ jobs:
       - name: 실행 파일 및 패키지 빌드
         run: |
           python -m PyInstaller --clean --noconfirm --onedir --name chromeos-capture --paths src src/capture_app/main.py
-          python scripts/build_deb.py --arch "${{ matrix.arch }}"
+          python scripts/build_deb.py --arch "${{ matrix.arch }}" --strict-licenses
           desktop-file-validate packaging/chromeos-capture.desktop
           (cd dist/deb && sha256sum -c *.deb.sha256)
       - name: 설치 및 실행 검사
@@ -70,6 +72,9 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           sudo apt-get install -y --no-install-recommends ./dist/deb/*.deb
+          test -s /usr/share/doc/chromeos-capture/LICENSE
+          test -s /usr/share/doc/chromeos-capture/THIRD_PARTY_NOTICES.md
+          cmp dist/deb/*.sources.txt /usr/share/doc/chromeos-capture/SOURCES.txt
           test -f /usr/share/applications/chromeos-capture.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/chromeos-capture.svg
           VERSION="$(PYTHONPATH=src python -c 'from capture_app import __version__; print(__version__)')"
@@ -84,6 +89,7 @@ jobs:
           path: |
             dist/deb/*.deb
             dist/deb/*.sha256
+            dist/deb/*.sources.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -106,5 +112,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           test "$(find release -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
-          (cd release && sha256sum -c *.deb.sha256 && sha256sum *.deb > SHA256SUMS)
-          gh release create "${GITHUB_REF_NAME}" release/*.deb release/SHA256SUMS --verify-tag --draft --generate-notes --title "ChromeOS Capture ${GITHUB_REF_NAME}"
+          test "$(find release -maxdepth 1 -name '*.sources.txt' | wc -l)" -eq 2
+          (cd release && sha256sum -c *.deb.sha256 && sha256sum *.deb *.sources.txt > SHA256SUMS)
+          gh release create "${GITHUB_REF_NAME}" release/*.deb release/*.sources.txt release/SHA256SUMS --verify-tag --draft --generate-notes --title "ChromeOS Capture ${GITHUB_REF_NAME}"

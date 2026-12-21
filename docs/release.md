@@ -37,10 +37,12 @@ python -m PyInstaller --clean --noconfirm --onedir --name chromeos-capture --pat
 python scripts/build_deb.py
 ```
 
-결과: `dist/deb/`의 설치 파일 및 SHA-256 파일.
+결과: `dist/deb/`의 설치 파일, 소스 목록 및 SHA-256 파일. 라이선스 원문은 설치 파일의 `/usr/share/doc/chromeos-capture/`에 포함됩니다.
 
 ## 릴리즈
 
 1. `src/capture_app/__init__.py`의 버전과 Git 태그 버전을 맞춥니다.
 2. main에 병합하고 태그를 푸시합니다. (예: `git tag v0.1.0 && git push origin v0.1.0`)
-3. 생성된 Release 초안의 설치 파일을 [실기기 점검](poc.md)하고 라이선스 고지 및 배포 조건을 확인한 뒤 공개합니다.
+3. 생성된 Release 초안의 설치 파일을 [실기기 점검](poc.md)하고 함께 생성된 소스 목록의 정확한 버전 및 소스 제공 여부를 확인한 뒤 공개합니다. GPLv3 소스 제공 조건에 따라 링크를 유지하고, 원본을 구할 수 없으면 직접 제공해야 합니다.
+
+Qt 버전을 변경할 때는 `packaging/licenses/qt-6.7.3/`의 고지도 갱신하세요.

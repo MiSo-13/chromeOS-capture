@@ -78,3 +78,5 @@ sudo apt install ./chromeos-capture_0.1.0_amd64.deb
 - 제거: `sudo apt remove chromeos-capture` (설정 및 이미지 유지)
 
 [소스 실행 및 배포](docs/release.md) · [실기기 점검](docs/poc.md)
+
+라이선스: [GPL-3.0](LICENSE)

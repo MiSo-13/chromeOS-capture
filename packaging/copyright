@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: ChromeOS Capture
+Source: https://github.com/MiSo-13/chromeOS-capture
+
+Files: src/* scripts/* tests/* packaging/chromeos-capture*
+Copyright: 2026 MiSo
+License: GPL-3.0-only
+ The full GNU General Public License version 3 is included in LICENSE.
+ Third-party components retain their respective licenses. See
+ THIRD_PARTY_NOTICES.md, licenses/ and SOURCES.txt in this directory.
