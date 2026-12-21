@@ -8,6 +8,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from capture_app.export_options import (
+    DEFAULT_FILENAME_PATTERN, DEFAULT_FORMAT, DEFAULT_QUALITY, FORMATS, filename_stem,
+)
+
 
 @dataclass
 class Settings:
@@ -25,6 +29,17 @@ class Settings:
     auto_copy: bool = True
     auto_save: bool = False
     keep_running: bool = False
+    save_format: str = DEFAULT_FORMAT
+    jpg_quality: int = DEFAULT_QUALITY
+    webp_quality: int = DEFAULT_QUALITY
+    filename_pattern: str = DEFAULT_FILENAME_PATTERN
+
+    def quality_for(self, image_format: str) -> int:
+        if image_format == "jpg":
+            return self.jpg_quality
+        if image_format == "webp":
+            return self.webp_quality
+        return -1
 
 
 def settings_path() -> Path:
@@ -55,6 +70,14 @@ def load_settings(path: Path | None = None) -> Settings:
     defaults.effect_strength = max(8, min(64, defaults.effect_strength))
     if defaults.theme not in {"system", "light", "dark"}:
         defaults.theme = "system"
+    if defaults.save_format not in FORMATS:
+        defaults.save_format = DEFAULT_FORMAT
+    defaults.jpg_quality = max(1, min(100, defaults.jpg_quality))
+    defaults.webp_quality = max(1, min(100, defaults.webp_quality))
+    try:
+        filename_stem(defaults.filename_pattern)
+    except ValueError:
+        defaults.filename_pattern = DEFAULT_FILENAME_PATTERN
     return defaults
 
 
