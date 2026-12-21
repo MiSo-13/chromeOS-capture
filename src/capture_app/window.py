@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QFileSystemWatcher, QSignalBlocker, QTimer, QSize, Qt
+from PyQt6.QtCore import QEvent, QFileSystemWatcher, QSignalBlocker, QTimer, QSize, Qt
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
@@ -11,6 +11,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from capture_app.background import BackgroundIndicator
+from capture_app.platform import is_chromeos_linux
 from capture_app.capture import CaptureWatcher
 from capture_app.capture_import import read_next_capture
 from capture_app.editor import Canvas, CanvasDocument
@@ -21,6 +23,7 @@ from capture_app.eventlog import event
 from capture_app.settings import load_settings, save_settings
 from capture_app.storage import export_png, next_filename
 from capture_app.preferences import SettingsDialog
+from capture_app.resize_dialog import ResizeDialog
 from capture_app.theme import theme_palette, tool_icon
 
 
@@ -33,8 +36,12 @@ class MainWindow(QMainWindow):
         self.watch_error = ""
         self.last_watch_event = None
         self.system_integration = False
+        self.allow_background = True
         self.exiting = False
         self.tray = None
+        self.background_indicator = None
+        self.backgrounded = False
+        self.external_shutdown = False
         self.dirty = False
         self.history = CaptureHistory()
         self.current_entry = None
@@ -49,6 +56,7 @@ class MainWindow(QMainWindow):
         self.canvas.opacity = self.settings.opacity
         self.canvas.effect_strength = self.settings.effect_strength
         self.canvas.changed.connect(self._changed)
+        self.canvas.operation_failed.connect(lambda message: self.statusBar().showMessage(message, 6000))
         self.system_palette = QPalette(QApplication.palette())
         self.icon_actions = []
         self.image_actions = []
@@ -185,19 +193,23 @@ class MainWindow(QMainWindow):
         if self.current_entry in self.history.entries:
             self.current_entry.document = self.canvas.snapshot()
 
-    def _show_entry(self, entry):
+    def _show_entry(self, entry) -> bool:
         if entry is self.current_entry:
-            return
+            return True
         self._stash_current()
+        previous_entry, previous_saved = self.current_entry, self.saved_state
         self.current_entry = entry
         document = entry.document if entry else CanvasDocument.new(QImage())
         self.saved_state = entry.saved_state if entry else document.state
         self.switching_document = True
         try:
-            self.canvas.restore_document(document)
+            restored = self.canvas.restore_document(document)
         finally:
             self.switching_document = False
+        if not restored:
+            self.current_entry, self.saved_state = previous_entry, previous_saved
         self._sync_history_selection()
+        return restored
 
     def close_current_image(self):
         if self.current_entry is None:
@@ -205,11 +217,12 @@ class MainWindow(QMainWindow):
         self.canvas.cancel_gesture()
         if not self._confirm_replace():
             return
-        row = self.history.entries.index(self.current_entry)
-        self.history.entries.pop(row)
-        remaining = self.history.entries
-        self._show_entry(remaining[min(row, len(remaining) - 1)] if remaining else None)
-        self._refresh_history()
+        closing = self.current_entry
+        row = self.history.entries.index(closing)
+        remaining = [entry for entry in self.history.entries if entry is not closing]
+        if self._show_entry(remaining[min(row, len(remaining) - 1)] if remaining else None):
+            self.history.entries.remove(closing)
+            self._refresh_history()
 
     def _action(self, toolbar, text, callback, shortcut=None, icon=None, image=False):
         action = QAction(text, self)
@@ -241,6 +254,16 @@ class MainWindow(QMainWindow):
         self._action(toolbar, "복사", self.copy_image, "Ctrl+C", "copy", True)
         self._action(toolbar, "저장", self.save_image, "Ctrl+S", "save", True)
         self._action(toolbar, "다른 이름으로 저장", self.save_as, "Ctrl+Shift+S", image=True)
+        toolbar.addSeparator()
+        image_menu = self.menuBar().addMenu("이미지")
+        for label, operation in (("왼쪽 회전", "rotate_left"), ("오른쪽 회전", "rotate_right"),
+                                 ("좌우 반전", "flip_horizontal"), ("상하 반전", "flip_vertical")):
+            action = self._action(toolbar, label, lambda checked, op=operation: self.canvas.transform_image(op),
+                                  icon=operation, image=True)
+            image_menu.addAction(action)
+        resize_action = self._action(toolbar, "크기 조절", self.resize_image, icon="resize", image=True)
+        image_menu.addAction(resize_action)
+        toolbar.addSeparator()
         self._action(toolbar, "설정", self.open_settings, "Ctrl+,", "settings")
         menu = self.menuBar().addMenu("설정")
         self._action(menu, "환경 설정", self.open_settings)
@@ -331,6 +354,9 @@ class MainWindow(QMainWindow):
 
     def open_settings(self):
         dialog = SettingsDialog(self.settings, self)
+        if not self.allow_background:
+            dialog.keep_running.setEnabled(False)
+            dialog.keep_running.setToolTip("이번 실행에서는 백그라운드가 비활성화되어 있습니다.")
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         previous = self.settings.watch_directory
@@ -443,32 +469,81 @@ class MainWindow(QMainWindow):
             event("settings.write_failed")
             QMessageBox.warning(self, "설정 저장 실패", str(exc))
 
-    def enable_system_integration(self):
+    def enable_system_integration(self, allow_background=True):
         self.system_integration = True
+        self.allow_background = allow_background
         QApplication.instance().setQuitOnLastWindowClosed(False)
         self._sync_tray()
+
+    def _background_enabled(self):
+        return self.allow_background and self.settings.keep_running
+
+    def _app_icon(self):
+        icon = self.windowIcon()
+        return icon if not icon.isNull() else tool_icon("capture", QColor("#4285f4"))
 
     def _sync_tray(self):
         if not self.system_integration:
             return
-        if not self.settings.keep_running or not QSystemTrayIcon.isSystemTrayAvailable():
+        if not self._background_enabled() or not QSystemTrayIcon.isSystemTrayAvailable():
             if self.tray is not None:
                 self.tray.hide()
+        else:
+            if self.tray is None:
+                self.tray = QSystemTrayIcon(self._app_icon(), self)
+                menu = QMenu(self)
+                menu.addAction("편집기 열기", self.activate_editor)
+                menu.addAction("다음 캡처", self._tray_next_capture)
+                menu.addSeparator()
+                menu.addAction("프로그램 종료", self.quit_application)
+                self.tray.setContextMenu(menu)
+                self.tray.activated.connect(self._tray_activated)
+            self.tray.setToolTip(f"ChromeOS Capture · {self.watch_label.text()}")
+            self.tray.show()
+        self._sync_background_indicator()
+
+    def _needs_indicator(self):
+        # ChromeOS에서 Linux 트레이 아이콘이 실제 Shelf에 표시된다는 보장이 없습니다.
+        return is_chromeos_linux() or self.tray is None or not self.tray.isVisible()
+
+    def _sync_background_indicator(self):
+        visible = (self.system_integration and self._background_enabled()
+                   and self.backgrounded and not self.exiting and self._needs_indicator())
+        if not visible:
+            if self.background_indicator is not None:
+                self.background_indicator.hide()
             return
-        if self.tray is None:
-            icon = self.windowIcon()
-            if icon.isNull():
-                icon = tool_icon("capture", QColor("#4285f4"))
-            self.tray = QSystemTrayIcon(icon, self)
-            self.tray.setToolTip("ChromeOS Capture")
-            menu = QMenu(self)
-            menu.addAction("편집기 열기", self.activate_editor)
-            menu.addAction("다음 캡처", self._tray_next_capture)
-            menu.addSeparator()
-            menu.addAction("프로그램 종료", self.quit_application)
-            self.tray.setContextMenu(menu)
-            self.tray.activated.connect(self._tray_activated)
-        self.tray.show()
+        if self.background_indicator is None:
+            self.background_indicator = BackgroundIndicator(self._app_icon())
+            self.background_indicator.open_requested.connect(self.activate_editor)
+            self.background_indicator.quit_requested.connect(self.quit_application)
+        self.background_indicator.set_status(self.watch_label.text())
+        self.background_indicator.show_at_edge(self.screen())
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and getattr(self, "system_integration", False):
+            self.backgrounded = self.isMinimized()
+            self._sync_background_indicator()
+
+    def _hide_background_controls(self):
+        if self.tray is not None:
+            self.tray.hide()
+        if self.background_indicator is not None:
+            self.background_indicator.hide()
+
+    def shutdown_from_signal(self, signum):
+        # IDE Stop/Ctrl+C는 외부 종료 요청이므로 저장 확인 모달을 띄우지 않습니다.
+        self.exiting = True
+        self.external_shutdown = True
+        self._stop_watcher()
+        self._hide_background_controls()
+        try:
+            save_settings(self.settings)
+        except OSError:
+            event("settings.write_failed")
+        self.hide()
+        QApplication.instance().exit(128 + signum)
 
     def _tray_activated(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
@@ -479,6 +554,10 @@ class MainWindow(QMainWindow):
         self.next_capture()
 
     def activate_editor(self):
+        if self.external_shutdown:
+            return
+        self.backgrounded = False
+        self._sync_background_indicator()
         # 최소화만 해제하고 기존 최대화 상태 및 편집 내용을 유지합니다.
         if self.isMinimized():
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -571,6 +650,10 @@ class MainWindow(QMainWindow):
         self.watch_label.setText(label)
         self.watch_label.setToolTip(self.watch_error or self.settings.watch_directory or hint)
         self.setup_hint.setText(hint)
+        if self.tray is not None:
+            self.tray.setToolTip(f"ChromeOS Capture · {label}")
+        if self.background_indicator is not None:
+            self.background_indicator.set_status(label)
 
     def retry_capture(self):
         event("capture.retry")
@@ -804,6 +887,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"자동 저장 완료: {path}", 5000)
         return True
 
+    def resize_image(self):
+        if not self._can_export():
+            return
+        dialog = ResizeDialog(self.canvas.crop_rect.size(), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.canvas.transform_image("resize", dialog.target_size())
+
     def choose_color(self):
         item = self.canvas.selected_item()
         color = QColorDialog.getColor(QColor(item.color if item else self.canvas.color), self, "그리기 색상")
@@ -857,28 +947,31 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event):
-        if self.system_integration and self.settings.keep_running and not self.exiting:
+        if self.external_shutdown:
+            event.accept()
+            return
+        if self.system_integration and self._background_enabled() and not self.exiting:
             self._persist()
             self.canvas.cancel_gesture()
+            self.backgrounded = True
             self._sync_tray()
             event.ignore()
-            if self.tray is not None and self.tray.isVisible():
-                self.hide()
-            else:
-                # ChromeOS가 트레이를 제공하지 않아도 Shelf에서 창을 다시 열 수 있습니다.
+            if self._needs_indicator():
+                # Shelf에서도 다시 열 수 있도록 편집기 창은 최소화합니다.
                 self.showMinimized()
+            else:
+                self.hide()
+            self._sync_background_indicator()
             return
         self.canvas.cancel_gesture()
         for entry in self.history.entries:
             if entry.dirty:
-                self._show_entry(entry)
-                if not self._confirm_replace():
+                if not self._show_entry(entry) or not self._confirm_replace():
                     event.ignore()
                     return
         self._persist()
         self._stop_watcher()
-        if self.tray is not None:
-            self.tray.hide()
+        self._hide_background_controls()
         event.accept()
         if self.system_integration:
             QApplication.instance().quit()

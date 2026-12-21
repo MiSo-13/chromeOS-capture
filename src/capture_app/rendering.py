@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import hypot
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF, QTransform
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,7 @@ class Annotation:
     fill: bool = False
     opacity: int = 100
     effect_strength: int = 20
+    matrix: QTransform = field(default_factory=QTransform)
 
 
 EFFECT_TOOLS = frozenset({"mosaic", "blur", "redact"})
@@ -27,6 +28,7 @@ EFFECT_TOOLS = frozenset({"mosaic", "blur", "redact"})
 
 def paint_annotation(painter: QPainter, item: Annotation) -> None:
     painter.save()
+    painter.setTransform(item.matrix, True)
     color = QColor(item.color)
     color.setAlpha(round(255 * item.opacity / 100 * (0.35 if item.tool == "highlighter" else 1)))
     pen = QPen(color, item.width)
@@ -56,7 +58,7 @@ def paint_annotation(painter: QPainter, item: Annotation) -> None:
                                 end.y() - size * uy - size * 0.45 * ux)
                 painter.drawPolyline(QPolygonF([left, end, right]))
     elif item.tool == "number":
-        bounds = annotation_bounds(item)
+        bounds = _local_bounds(item)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
         painter.drawEllipse(bounds)
@@ -80,7 +82,7 @@ def paint_annotation(painter: QPainter, item: Annotation) -> None:
     painter.restore()
 
 
-def annotation_bounds(item: Annotation) -> QRectF:
+def _local_bounds(item: Annotation) -> QRectF:
     """텍스트의 실제 글꼴 크기와 도형의 좌표를 사용합니다."""
     if item.tool == "number":
         font = QFont()
@@ -104,16 +106,33 @@ def annotation_bounds(item: Annotation) -> QRectF:
     return QRectF(QPointF(min(xs), min(ys)), QPointF(max(xs), max(ys)))
 
 
+def annotation_bounds(item: Annotation) -> QRectF:
+    return item.matrix.mapRect(_local_bounds(item))
+
+
+def transform_annotation(item: Annotation, matrix: QTransform) -> Annotation:
+    # 원래 좌표와 글자/선 속성을 보존하여 변환 후에도 객체를 수정할 수 있습니다.
+    return replace(item, matrix=item.matrix * matrix)
+
+
 def move_annotation(item: Annotation, delta: QPointF) -> Annotation:
-    return replace(item, points=tuple(point + delta for point in item.points))
+    inverse, valid = item.matrix.inverted()
+    if not valid:
+        return item
+    local_delta = inverse.map(delta) - inverse.map(QPointF())
+    return replace(item, points=tuple(point + local_delta for point in item.points))
 
 
 def resize_annotation(item: Annotation, end: QPointF) -> Annotation:
-    """영역 도구의 왼쪽 위를 고정하고 오른쪽 아래를 이동합니다."""
+    """변환된 영역 도구의 왼쪽 위를 고정하고 오른쪽 아래를 이동합니다."""
     bounds = annotation_bounds(item)
     start = bounds.topLeft()
     target = QPointF(max(start.x() + 1, end.x()), max(start.y() + 1, end.y()))
-    return replace(item, points=(start, target))
+    inverse, valid = item.matrix.inverted()
+    if not valid:
+        return item
+    local = inverse.mapRect(QRectF(start, target))
+    return replace(item, points=(local.topLeft(), local.bottomRight()))
 
 
 def effect_region(item: Annotation, image: QImage) -> QRect:
@@ -128,8 +147,12 @@ def apply_effect(image: QImage, item: Annotation) -> None:
     patch = None
     if item.tool != "redact":
         size = max(8, min(64, item.effect_strength))
-        width = max(1, (region.width() + size - 1) // size)
-        height = max(1, (region.height() + size - 1) // size)
+        scale_x = hypot(item.matrix.m11(), item.matrix.m21())
+        scale_y = hypot(item.matrix.m12(), item.matrix.m22())
+        block_x = max(1, round(size * scale_x))
+        block_y = max(1, round(size * scale_y))
+        width = max(1, (region.width() + block_x - 1) // block_x)
+        height = max(1, (region.height() + block_y - 1) // block_y)
         mode = (Qt.TransformationMode.FastTransformation if item.tool == "mosaic"
                 else Qt.TransformationMode.SmoothTransformation)
         patch = image.copy(region).scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,

@@ -48,7 +48,7 @@ class SettingsDialog(QDialog):
         form.addRow("", self.auto_save)
         form.addRow("", self.cleanup)
         self.keep_running = QCheckBox("창을 닫아도 캡처 감지")
-        self.keep_running.setToolTip("완전히 종료하려면 Ctrl+Q를 누르세요.")
+        self.keep_running.setToolTip("트레이 또는 작은 실행 창의 종료 버튼, Ctrl+Q로 완전히 종료합니다.")
         self.keep_running.setChecked(settings.keep_running)
         form.addRow("실행 동작", self.keep_running)
         layout.addLayout(form)
