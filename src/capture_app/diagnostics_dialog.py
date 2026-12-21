@@ -40,17 +40,17 @@ class DiagnosticsDialog(QDialog):
         self.setWindowTitle("실행 환경 진단")
         self.resize(700, 620)
         layout = QVBoxLayout(self)
-        note = QLabel("진단 보고서는 로컬에서 생성하며 개인 경로, 캡처 내용, 한글 입력 내용은 포함하지 않습니다.")
+        note = QLabel("보고서는 외부로 전송하지 않으며 개인 경로와 이미지, 입력 내용은 기록하지 않습니다.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         layout.addWidget(self.report, 1)
-        guidance = QLabel("클립보드 검증: 샘플 복사 후 ChromeOS 앱에 붙여넣고, 그 샘플을 다시 복사한 뒤 샘플 확인을 누르세요. 앱 내부 검사 통과만으로 ChromeOS 연동을 보장하지 않습니다.")
+        guidance = QLabel("클립보드 확인: 샘플을 ChromeOS 앱에 붙여넣은 뒤 다시 복사하고 [샘플 확인]을 누르세요.")
         guidance.setWordWrap(True)
         layout.addWidget(guidance)
         self.input_test = QLineEdit()
-        self.input_test.setPlaceholderText("한글 조합 직접 확인 (기록되지 않음)")
+        self.input_test.setPlaceholderText("한글 입력 확인 (저장하지 않음)")
         layout.addWidget(self.input_test)
         buttons = QHBoxLayout()
         for title, callback in (("새로고침", self.refresh), ("샘플 복사", self.copy_sample),
@@ -68,7 +68,7 @@ class DiagnosticsDialog(QDialog):
 
     def confirm_clipboard(self) -> bool:
         return QMessageBox.question(
-            self, "클립보드 변경", "현재 클립보드 내용을 덮어씁니다. 계속할까요?",
+            self, "클립보드 변경", "클립보드에 있는 내용을 바꿀까요?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes
@@ -77,7 +77,7 @@ class DiagnosticsDialog(QDialog):
         if not self.confirm_clipboard():
             return
         QApplication.clipboard().setImage(sample_image())
-        self.clipboard_state = "샘플 복사 요청 완료 (확인 필요)"
+        self.clipboard_state = "샘플 복사 (확인 전)"
         event("diagnostics.sample_copied")
         self.refresh()
 
@@ -87,7 +87,7 @@ class DiagnosticsDialog(QDialog):
             matched = matches_sample(QApplication.clipboard().image())
         except MemoryError:
             matched = False
-        self.clipboard_state = "샘플 픽셀 일치" if matched else "샘플 불일치 또는 이미지 없음"
+        self.clipboard_state = "샘플 일치" if matched else "샘플 불일치 또는 이미지 없음"
         event("diagnostics.sample_matched" if matched else "diagnostics.sample_mismatch")
         self.refresh()
 

@@ -18,7 +18,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.original = settings
         self.result_settings = settings
-        self.setWindowTitle("설정")
+        self.setWindowTitle("환경 설정")
         self.resize(600, 390)
         layout = QVBoxLayout(self)
         self.tabs = QTabWidget()
@@ -27,10 +27,9 @@ class SettingsDialog(QDialog):
         general_layout = QVBoxLayout(general)
         form = QFormLayout()
         self.watch = QLineEdit(settings.watch_directory)
-        self.watch.setToolTip("ChromeOS 기본 캡처의 저장 폴더와 같은 위치")
-        self.watch.setPlaceholderText("ChromeOS 캡처 저장 폴더")
+        self.watch.setPlaceholderText("폴더 선택")
         form.addRow("캡처 전용 폴더", self._folder_row(self.watch))
-        watch_hint = QLabel("ChromeOS 캡처 저장 폴더와 같은 곳을 선택하세요.")
+        watch_hint = QLabel("ChromeOS 캡처 저장 위치와 같은 폴더를 선택하세요.")
         watch_hint.setWordWrap(True)
         form.addRow("", watch_hint)
         self.theme = QComboBox()
@@ -38,17 +37,18 @@ class SettingsDialog(QDialog):
             self.theme.addItem(label, value)
         self.theme.setCurrentIndex(self.theme.findData(settings.theme))
         form.addRow("화면 테마", self.theme)
-        self.auto_copy = QCheckBox("새 캡처를 클립보드에 복사")
+        self.auto_copy = QCheckBox("클립보드 자동 복사")
+        self.auto_copy.setToolTip("새 캡처를 클립보드에 복사합니다.")
         self.auto_copy.setChecked(settings.auto_copy)
-        self.cleanup = QCheckBox("가져온 캡처 원본 삭제")
-        self.cleanup.setToolTip("캡처 전용 폴더에서 가져온 원본 파일을 삭제합니다.")
+        self.cleanup = QCheckBox("가져온 원본 삭제")
+        self.cleanup.setToolTip("가져온 PNG 원본을 삭제합니다.")
         self.cleanup.setChecked(settings.cleanup_imported)
         form.addRow("캡처 동작", self.auto_copy)
         form.addRow("", self.cleanup)
         self.keep_running = QCheckBox("창을 닫아도 캡처 감지")
-        self.keep_running.setToolTip("트레이 또는 작은 실행 창의 종료 버튼, Ctrl+Q로 완전히 종료합니다.")
+        self.keep_running.setToolTip("종료 버튼 또는 Ctrl+Q로 완전히 종료할 수 있습니다.")
         self.keep_running.setChecked(settings.keep_running)
-        form.addRow("실행 동작", self.keep_running)
+        form.addRow("실행", self.keep_running)
         general_layout.addLayout(form)
         general_layout.addStretch()
         self.tabs.addTab(general, "일반")
@@ -57,7 +57,7 @@ class SettingsDialog(QDialog):
         save_layout = QVBoxLayout(save_page)
         save_form = QFormLayout()
         self.save = QLineEdit(settings.save_directory)
-        self.save.setToolTip("Ctrl+S 및 자동 저장 위치")
+        self.save.setToolTip("Ctrl+S 및 자동 저장에 사용하는 폴더")
         self.save.setPlaceholderText("첫 저장 시 선택")
         save_form.addRow("기본 저장 폴더", self._folder_row(self.save))
         self.save_format = QComboBox()
@@ -68,8 +68,7 @@ class SettingsDialog(QDialog):
         save_form.addRow("기본 저장 형식", self.save_format)
         self.jpg_quality = self._quality_spin(settings.jpg_quality)
         self.webp_quality = self._quality_spin(settings.webp_quality)
-        self.jpg_quality.setToolTip("JPG 저장 품질 · 투명 영역은 흰색으로 저장됩니다.")
-        self.webp_quality.setToolTip("WebP 저장 품질")
+        self.jpg_quality.setToolTip("JPG는 투명 영역을 흰색으로 저장합니다.")
         save_form.addRow("JPG 품질", self.jpg_quality)
         save_form.addRow("WebP 품질", self.webp_quality)
 
@@ -86,7 +85,7 @@ class SettingsDialog(QDialog):
         pattern_layout.addWidget(self.filename_pattern, 1)
         pattern_layout.addWidget(reset)
         save_form.addRow("자동 파일명", pattern_row)
-        hint = QLabel("{date}: 날짜(YYYYMMDD), {time}: 시간(HHMMSS)\n확장자는 자동으로 붙습니다.")
+        hint = QLabel("{date}: 날짜, {time}: 시간 (확장자 자동 추가)")
         hint.setTextFormat(Qt.TextFormat.PlainText)
         hint.setWordWrap(True)
         save_form.addRow("", hint)
@@ -95,11 +94,11 @@ class SettingsDialog(QDialog):
         self.filename_preview.setWordWrap(True)
         save_form.addRow("예시", self.filename_preview)
         self.auto_save = QCheckBox("새 캡처 자동 저장")
-        self.auto_save.setToolTip("편집 전 이미지를 기본 저장 형식으로 저장합니다.")
+        self.auto_save.setToolTip("편집 전 캡처를 저장합니다.")
         self.auto_save.setChecked(settings.auto_save)
         save_form.addRow("", self.auto_save)
         save_layout.addLayout(save_form)
-        self.cleanup_warning = QLabel("JPG/WebP 자동 저장 후 원본 PNG가 삭제됩니다.")
+        self.cleanup_warning = QLabel("자동 저장 후 PNG 원본이 삭제됩니다.")
         self.cleanup_warning.setWordWrap(True)
         save_layout.addWidget(self.cleanup_warning)
         save_layout.addStretch()
@@ -169,28 +168,28 @@ class SettingsDialog(QDialog):
             return
         # 연결이 끊긴 기존 폴더를 유지하더라도 다른 환경 설정은 변경할 수 있습니다.
         if watch and watch != self.original.watch_directory and not Path(watch).is_dir():
-            QMessageBox.warning(self, "설정 확인", "캡처 폴더에 접근할 수 없습니다. Linux 공유 상태를 확인하세요.")
+            QMessageBox.warning(self, "설정 확인", "캡처 폴더의 Linux 공유를 확인하세요.")
             return
         if watch and save and Path(watch).resolve() == Path(save).resolve():
-            QMessageBox.warning(self, "설정 확인", "캡처 폴더와 저장 폴더를 분리하세요.")
+            QMessageBox.warning(self, "설정 확인", "캡처 폴더와 저장 폴더는 따로 지정하세요.")
             return
         if self.auto_save.isChecked() and (not save or not Path(save).is_dir()):
-            QMessageBox.warning(self, "설정 확인", "자동 저장에 사용할 폴더를 선택하세요.")
+            QMessageBox.warning(self, "설정 확인", "자동 저장 폴더를 선택하세요.")
             return
         cleanup = self.cleanup.isChecked()
         if cleanup and not watch:
-            QMessageBox.warning(self, "설정 확인", "먼저 캡처 전용 폴더를 선택하세요.")
+            QMessageBox.warning(self, "설정 확인", "캡처 전용 폴더를 먼저 선택하세요.")
             return
         if cleanup and not (self.auto_copy.isChecked() or self.auto_save.isChecked()):
-            QMessageBox.warning(self, "설정 확인", "원본 삭제를 사용하려면 자동 복사 또는 자동 저장을 켜세요.")
+            QMessageBox.warning(self, "설정 확인", "원본을 삭제하려면 자동 복사 또는 자동 저장을 켜세요.")
             return
         lossy_cleanup = cleanup and self.auto_save.isChecked() and image_format != "png"
         new_lossy_cleanup = lossy_cleanup and (not self.original.auto_save or image_format != self.original.save_format)
         if cleanup and (not self.original.cleanup_imported or watch != self.original.watch_directory or new_lossy_cleanup):
-            message = "캡처 전용 폴더에서 새로 가져온 PNG 원본을 삭제합니다."
+            message = "캡처를 가져온 뒤 전용 폴더의 PNG 원본을 삭제합니다."
             if lossy_cleanup:
-                message += "\nJPG/WebP는 저장 시 화질이 달라질 수 있습니다."
-            message += "\n다른 파일이 없는 전용 폴더인지 확인하세요."
+                message += "\nJPG/WebP로 저장하면 화질이 달라질 수 있습니다."
+            message += "\n다른 파일이 없는 폴더인지 확인하세요. 계속할까요?"
             if QMessageBox.question(self, "원본 삭제 확인", message,
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:

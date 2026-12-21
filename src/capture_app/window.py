@@ -94,8 +94,6 @@ class MainWindow(QMainWindow):
         self.confirm_timer.setInterval(500)
         self.confirm_timer.timeout.connect(self.poll)
         self._start_watcher()
-        if not self.settings.watch_directory:
-            self.statusBar().showMessage("자동으로 가져오려면 캡처 폴더를 설정하세요.")
 
     def _empty_page(self):
         page = QWidget()
@@ -110,7 +108,7 @@ class MainWindow(QMainWindow):
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
-        hint = QLabel("Ctrl + Shift + 창 표시 키로 화면을 캡처하세요.")
+        hint = QLabel("Ctrl+Shift+창 표시 키로 캡처하세요.")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(hint)
         self.setup_hint = QLabel()
@@ -142,9 +140,9 @@ class MainWindow(QMainWindow):
         self.history_label = QLabel("이미지 목록")
         header.addWidget(self.history_label)
         header.addStretch()
-        close_button = QPushButton("선택 이미지 닫기")
+        close_button = QPushButton("이미지 닫기")
         close_button.setShortcut(QKeySequence("Ctrl+W"))
-        close_button.setToolTip("선택 이미지 닫기 (Ctrl+W)")
+        close_button.setToolTip("이미지 닫기 (Ctrl+W)")
         close_button.clicked.connect(self.close_current_image)
         header.addWidget(close_button)
         layout.addLayout(header)
@@ -166,7 +164,7 @@ class MainWindow(QMainWindow):
     def _history_item(self, row, entry):
         item = self.history_list.item(row)
         item.setText(entry.label + (" *" if entry.dirty else ""))
-        item.setToolTip("저장하지 않은 편집 내용" if entry.dirty else entry.label)
+        item.setToolTip("저장하지 않은 이미지" if entry.dirty else entry.label)
         item.setIcon(QIcon(QPixmap.fromImage(entry.thumbnail)) if not entry.thumbnail.isNull() else QIcon())
 
     def _refresh_history(self):
@@ -265,12 +263,12 @@ class MainWindow(QMainWindow):
         resize_action = self._action(toolbar, "크기 조절", self.resize_image, icon="resize", image=True)
         image_menu.addAction(resize_action)
         toolbar.addSeparator()
-        self._action(toolbar, "설정", self.open_settings, "Ctrl+,", "settings")
+        self._action(toolbar, "환경 설정", self.open_settings, "Ctrl+,", "settings")
         menu = self.menuBar().addMenu("설정")
         self._action(menu, "환경 설정", self.open_settings)
         self._action(menu, "캡처 감지 다시 시도", self.retry_capture)
         menu.addSeparator()
-        self._action(menu, "프로그램 종료", self.quit_application, "Ctrl+Q")
+        self._action(menu, "종료", self.quit_application, "Ctrl+Q")
         help_menu = self.menuBar().addMenu("도움말")
         self._action(help_menu, "캡처 사용법", self.capture_help, "F1", "help")
         self._action(help_menu, "실행 환경 진단", self.open_diagnostics)
@@ -308,10 +306,10 @@ class MainWindow(QMainWindow):
             button.setToolTip(color)
             button.clicked.connect(lambda checked, value=color: self.change_color(value))
             self.color_widgets.append(style.addWidget(button))
-        self.color_action = self._action(style, "사용자 지정 색상", self.choose_color)
+        self.color_action = self._action(style, "색상 선택", self.choose_color)
         self.color_widgets.append(self.color_action)
         self.width_spin, self.width_widgets = self._spin(style, "굵기", 1, 40, self.change_width)
-        self.font_spin, self.font_widgets = self._spin(style, "크기", 8, 100,
+        self.font_spin, self.font_widgets = self._spin(style, "글자 크기", 8, 100,
             lambda value: self.change_style("font_size", value))
         self.opacity_spin, self.opacity_widgets = self._spin(style, "불투명도", 10, 100,
             lambda value: self.change_style("opacity", value))
@@ -321,7 +319,7 @@ class MainWindow(QMainWindow):
         self.effect_spin, self.effect_widgets = self._spin(style, "효과 강도", 8, 64,
             lambda value: self.change_style("effect_strength", value))
 
-        zoom = self._toolbar("확대 및 축소")
+        zoom = self._toolbar("확대/축소")
         self._action(zoom, "축소", lambda: self.canvas.set_zoom(self.canvas.transform().m11() / 1.2), "Ctrl+-", "minus", True)
         self.zoom_label = QLabel("100%")
         zoom.addWidget(self.zoom_label)
@@ -357,7 +355,7 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self)
         if not self.allow_background:
             dialog.keep_running.setEnabled(False)
-            dialog.keep_running.setToolTip("이번 실행에서는 백그라운드가 비활성화되어 있습니다.")
+            dialog.keep_running.setToolTip("이번 실행에서는 백그라운드 실행이 꺼져 있습니다.")
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         previous = self.settings.watch_directory
@@ -372,9 +370,9 @@ class MainWindow(QMainWindow):
         self.canvas.set_tool(tool)
         self.settings.last_tool = tool
         if tool in ("mosaic", "blur"):
-            self.statusBar().showMessage("민감 정보는 모자이크/블러 대신 검은색 가리기를 사용하세요.", 8000)
+            self.statusBar().showMessage("민감한 정보는 검은색 가리기를 사용하세요.", 8000)
         elif tool == "crop":
-            self.statusBar().showMessage("남길 영역을 드래그하세요. Ctrl+Z로 자르기를 취소할 수 있습니다.", 8000)
+            self.statusBar().showMessage("남길 영역을 드래그하세요. (취소: Ctrl+Z)", 8000)
 
     def _sync_controls(self):
         item = self.canvas.selected_item()
@@ -398,7 +396,7 @@ class MainWindow(QMainWindow):
         tool = item.tool if item else self.canvas.tool
         has_image = not self.canvas.source.isNull()
         drawing = tool in {"pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number"}
-        names = {"select": "객체 선택", "pen": "펜", "highlighter": "형광펜", "rectangle": "사각형",
+        names = {"select": "선택", "pen": "펜", "highlighter": "형광펜", "rectangle": "사각형",
                  "ellipse": "타원", "line": "직선", "arrow": "화살표", "text": "텍스트", "number": "번호",
                  "crop": "자르기", "mosaic": "모자이크", "blur": "블러", "redact": "검은색 가리기"}
         self.tool_label.setText(names[tool] if has_image else "이미지 없음")
@@ -493,10 +491,10 @@ class MainWindow(QMainWindow):
             if self.tray is None:
                 self.tray = QSystemTrayIcon(self._app_icon(), self)
                 menu = QMenu(self)
-                menu.addAction("편집기 열기", self.activate_editor)
+                menu.addAction("열기", self.activate_editor)
                 menu.addAction("다음 캡처", self._tray_next_capture)
                 menu.addSeparator()
-                menu.addAction("프로그램 종료", self.quit_application)
+                menu.addAction("종료", self.quit_application)
                 self.tray.setContextMenu(menu)
                 self.tray.activated.connect(self._tray_activated)
             self.tray.setToolTip(f"ChromeOS Capture · {self.watch_label.text()}")
@@ -632,18 +630,18 @@ class MainWindow(QMainWindow):
     def _update_watch_status(self):
         if not self.settings.watch_directory:
             code = "capture.disconnected"
-            label = "캡처 미연결"
-            hint = "자동으로 가져오려면 캡처 폴더를 설정하세요."
+            label = "캡처 폴더 미설정"
+            hint = "환경 설정에서 캡처 전용 폴더를 연결하세요."
         elif self.watch_error:
             code = "capture.access_error"
-            label = "캡처 폴더 접근 오류"
-            hint = "파일 앱에서 캡처 폴더의 Linux 공유를 확인하세요."
+            label = "캡처 폴더 접근 불가"
+            hint = "파일 앱에서 폴더의 Linux 공유를 확인하세요."
         else:
             code = "capture.watching"
             count = self.watcher.skipped_count if self.watcher is not None else 0
             label = f"캡처 감지 · 읽기 실패 {count}개" if count else "캡처 감지 중"
             hint = ("설정 메뉴에서 캡처 감지를 다시 시도하세요."
-                    if count else "캡처한 이미지가 여기에 자동으로 열립니다.")
+                    if count else "캡처하면 자동으로 열립니다.")
         # 반복 폴링에서 동일한 상태를 계속 기록하지 않습니다.
         if code != self.last_watch_event:
             event(code)
@@ -670,17 +668,16 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle("캡처 사용법")
         dialog.setIcon(QMessageBox.Icon.Information)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText("ChromeOS에서 캡처하면 이 앱에서 편집할 수 있습니다.")
+        dialog.setText("처음 한 번만 캡처 폴더를 연결하세요.")
         dialog.setInformativeText(
-            "처음 한 번만 설정하세요.\n"
-            "1. ChromeOS 캡처 도구의 설정(톱니바퀴)에서 저장 폴더를 확인하세요.\n"
-            "2. 파일 앱에서 해당 폴더를 우클릭 → Linux와 공유.\n"
-            "3. 이 앱의 환경 설정 → 캡처 전용 폴더에서 같은 폴더를 선택하세요.\n\n"
+            "1. 파일 앱에서 전용 폴더 생성 → 우클릭 → Linux와 공유\n"
+            "2. ChromeOS 캡처 설정에서 해당 폴더를 저장 위치로 지정하세요.\n"
+            "3. 환경 설정 → 캡처 전용 폴더에서 같은 폴더를 선택하세요.\n\n"
             "캡처 단축키\n"
-            "전체 화면: Ctrl + 창 표시 키\n"
-            "영역 / 창: Ctrl + Shift + 창 표시 키\n\n"
-            "앱을 켜 둔 상태에서 캡처하면 이미지가 자동으로 열립니다.\n"
-            "폴더 설정 없이 사용하려면 Ctrl+V로 붙여넣으세요."
+            "전체 화면: Ctrl+창 표시\n"
+            "영역/창: Ctrl+Shift+창 표시\n\n"
+            "앱이 켜져 있으면 캡처가 자동으로 열립니다.\n"
+            "이미지 붙여넣기: Ctrl+V"
         )
         settings = dialog.addButton("환경 설정", QMessageBox.ButtonRole.ActionRole)
         close = dialog.addButton("닫기", QMessageBox.ButtonRole.RejectRole)
@@ -695,7 +692,7 @@ class MainWindow(QMainWindow):
         if not directory:
             return False
         if self._in_watch_directory(Path(directory)):
-            QMessageBox.warning(self, "폴더 분리 필요", "캡처 폴더 밖의 경로를 선택하세요.")
+            QMessageBox.warning(self, "저장 폴더 확인", "캡처 폴더와 다른 폴더를 선택하세요.")
             return False
         self.settings.save_directory = directory
         self._persist()
@@ -710,7 +707,7 @@ class MainWindow(QMainWindow):
         if not self.dirty:
             return True
         choice = QMessageBox.question(
-            self, "편집 내용 확인", f"{self.current_entry.label}의 편집 내용을 저장할까요?",
+            self, "저장 확인", f"{self.current_entry.label}의 변경 내용을 저장할까요?",
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -719,7 +716,7 @@ class MainWindow(QMainWindow):
         return choice == QMessageBox.StandardButton.Discard
 
     def _history_full(self):
-        self.statusBar().showMessage("이미지 목록이 가득 찼습니다. 편집한 이미지를 저장하거나 닫아 주세요.", 6000)
+        self.statusBar().showMessage("이미지 목록이 가득 찼습니다. 이미지를 저장하거나 닫으세요.", 6000)
 
     def _load(self, image, label="이미지", select=True):
         if image.isNull():
@@ -754,7 +751,7 @@ class MainWindow(QMainWindow):
 
     def _can_export(self):
         if self.canvas.preview is not None or self.canvas.drag_index is not None:
-            self.statusBar().showMessage("편집 중인 드래그를 완료한 후 복사 또는 저장하세요.", 4000)
+            self.statusBar().showMessage("편집을 마친 뒤 복사하거나 저장하세요.", 4000)
             return False
         return not self.canvas.source.isNull()
 
@@ -771,7 +768,7 @@ class MainWindow(QMainWindow):
     def _copy_result(self, image) -> bool:
         QApplication.clipboard().setImage(image)
         event("clipboard.copy_requested")
-        self.statusBar().showMessage("이미지를 클립보드에 복사했습니다.", 4000)
+        self.statusBar().showMessage("클립보드에 복사했습니다.", 4000)
         return True
 
     def next_capture(self):
@@ -795,7 +792,7 @@ class MainWindow(QMainWindow):
             return
         if self.watcher is None:
             if manual and not self.settings.watch_directory:
-                self.statusBar().showMessage("먼저 캡처 폴더를 지정하세요.", 3000)
+                self.statusBar().showMessage("캡처 전용 폴더를 먼저 설정하세요.", 3000)
             return
         try:
             ready = self.watcher.ready()
@@ -803,7 +800,7 @@ class MainWindow(QMainWindow):
             self._update_watch_status()
             if not ready:
                 if manual:
-                    self.statusBar().showMessage("가져올 새 캡처가 없습니다. 읽기 실패 파일은 설정 메뉴에서 다시 시도할 수 있습니다.", 4000)
+                    self.statusBar().showMessage("새 캡처가 없습니다. 읽기 실패는 설정에서 다시 시도하세요.", 4000)
                 return
             if self.blocked_capture is not None:
                 blocked_path, blocked_version, source_bytes = self.blocked_capture
@@ -833,7 +830,7 @@ class MainWindow(QMainWindow):
                 if select:
                     self.activate_editor()
                 elif saved and (copied or not self.settings.auto_copy):
-                    self.statusBar().showMessage("새 캡처가 추가되었습니다. 이미지 목록에서 확인하세요.", 5000)
+                    self.statusBar().showMessage("새 캡처를 이미지 목록에 추가했습니다.", 5000)
                 if len(ready) > 1:
                     self.confirm_timer.start()
                 if self.settings.cleanup_imported and saved and (copied or self.settings.auto_save):
@@ -841,7 +838,7 @@ class MainWindow(QMainWindow):
                         self.watcher.cleanup(path, value)
                     except OSError as exc:
                         event("capture.cleanup_failed")
-                        self.statusBar().showMessage(f"원본 정리 실패: {exc}")
+                        self.statusBar().showMessage(f"원본 삭제 실패: {exc}")
         except OSError as exc:
             self.watch_error = str(exc)
             self._update_watch_status()
@@ -857,7 +854,7 @@ class MainWindow(QMainWindow):
                 event("clipboard.copy_failed")
             if self.settings.auto_save:
                 event("autosave.failed")
-            self.statusBar().showMessage(f"자동 복사/저장 실패: {exc}. 캡처 원본은 유지됩니다.")
+            self.statusBar().showMessage(f"자동 복사/저장 실패: {exc} (원본 유지)")
             return False, False
         copied = False
         if self.settings.auto_copy:
@@ -875,7 +872,7 @@ class MainWindow(QMainWindow):
         directory = Path(self.settings.save_directory)
         if not self.settings.save_directory or not directory.is_dir() or self._in_watch_directory(directory):
             event("autosave.failed")
-            self.statusBar().showMessage("자동 저장 실패: 저장 폴더를 확인하세요. 캡처 원본은 유지됩니다.")
+            self.statusBar().showMessage("자동 저장 실패: 저장 폴더를 확인하세요. (원본 유지)")
             return False
         try:
             path = self._next_save_path(directory)
@@ -883,7 +880,7 @@ class MainWindow(QMainWindow):
             export_image(image, path, image_format, self.settings.quality_for(image_format))
         except (OSError, MemoryError, ValueError) as exc:
             event("autosave.failed")
-            self.statusBar().showMessage(f"자동 저장 실패: {exc}. 캡처 원본은 유지됩니다.")
+            self.statusBar().showMessage(f"자동 저장 실패: {exc} (원본 유지)")
             return False
         event("autosave.completed")
         self.statusBar().showMessage(f"자동 저장 완료: {path}", 5000)
@@ -913,7 +910,7 @@ class MainWindow(QMainWindow):
             return False
         directory = Path(self.settings.save_directory)
         if not directory.is_dir() or self._in_watch_directory(directory):
-            QMessageBox.warning(self, "저장 폴더 오류", "사용 가능한 저장 폴더를 선택하세요.")
+            QMessageBox.warning(self, "저장 폴더 오류", "저장 폴더를 다시 선택하세요.")
             if not self.choose_save_directory():
                 return False
             directory = Path(self.settings.save_directory)
@@ -959,7 +956,7 @@ class MainWindow(QMainWindow):
     def _export(self, path) -> bool:
         if self._in_watch_directory(path.parent):
             event("save.failed")
-            QMessageBox.warning(self, "저장 실패", "캡처 폴더 밖에 저장해 주세요.")
+            QMessageBox.warning(self, "저장 실패", "캡처 폴더와 다른 폴더에 저장하세요.")
             return False
         try:
             image_format = format_from_path(path)

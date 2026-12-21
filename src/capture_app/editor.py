@@ -71,7 +71,7 @@ class AnnotationLayer(QGraphicsItem):
                 painter.fillRect(self.boundingRect(), QColor("#303238"))
                 painter.setPen(QColor("white"))
                 painter.drawText(self.boundingRect(), Qt.AlignmentFlag.AlignCenter.value,
-                                 "이미지를 합성할 메모리가 부족합니다.")
+                                 "이미지 편집에 필요한 메모리가 부족합니다.")
                 painter.restore()
                 return
         else:
@@ -517,5 +517,5 @@ class Canvas(QGraphicsView):
             return QImage(image)
         cropped = image.copy(self.crop_rect)
         if cropped.isNull():
-            raise MemoryError("자른 이미지 메모리를 할당하지 못했습니다.")
+            raise MemoryError("이미지를 자를 메모리가 부족합니다.")
         return cropped

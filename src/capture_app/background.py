@@ -21,7 +21,7 @@ class BackgroundIndicator(QWidget):
         icon_label = QLabel()
         icon_label.setPixmap(icon.pixmap(20, 20))
         status_row.addWidget(icon_label)
-        self.status_label = QLabel("백그라운드 실행 중")
+        self.status_label = QLabel("실행 중")
         self.status_label.setWordWrap(True)
         self.status_label.setMinimumWidth(128)
         self.status_label.setMaximumWidth(208)

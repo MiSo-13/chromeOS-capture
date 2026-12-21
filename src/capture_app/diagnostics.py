@@ -50,7 +50,7 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
         f"앱 버전: {__version__}",
         f"Python: {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         f"아키텍처: {platform.machine() if platform.machine() in {'x86_64', 'aarch64', 'arm64', 'i686'} else '기타'}",
-        f"ChromeOS Linux 환경 단서: {present(is_chromeos_linux())}",
+        f"ChromeOS Linux 감지: {present(is_chromeos_linux())}",
         f"배포 실행 파일: {present(bool(getattr(sys, 'frozen', False)))}",
         f"X11 DISPLAY: {present(bool(os.environ.get('DISPLAY')))}",
         f"Wayland 환경 변수: {present(bool(os.environ.get('WAYLAND_DISPLAY')))}",
@@ -65,7 +65,7 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
         f"저장 폴더: {folder_status(settings.save_directory, writable=True)}",
         f"자동 복사: {'켜짐' if settings.auto_copy else '꺼짐'}",
         f"자동 저장: {'켜짐' if settings.auto_save else '꺼짐'}",
-        f"원본 정리: {'켜짐' if settings.cleanup_imported else '꺼짐'}",
+        f"원본 삭제: {'켜짐' if settings.cleanup_imported else '꺼짐'}",
         f"백그라운드: {'켜짐' if settings.keep_running else '꺼짐'}",
     ]
     try:
@@ -88,18 +88,18 @@ def environment_report(settings: Settings | None = None, *, gui=False) -> str:
             size = screen.size()
             lines.append(f"화면 {index}: {size.width()} × {size.height()} (논리 픽셀), DPR {screen.devicePixelRatio():.2f}")
     else:
-        lines.append("Qt 플랫폼/화면/트레이: GUI 진단에서 확인")
-    lines.append("한글 조합 및 ChromeOS 간 클립보드 연동: 실기기 수동 검증 필요")
+        lines.append("Qt 플랫폼/화면/트레이: 앱에서 확인")
+    lines.append("한글 입력 및 클립보드: 직접 확인 필요")
     return "\n".join(lines)
 
 
 def diagnostic_report(settings: Settings, watch_state: str, clipboard_state: str) -> str:
     return "\n".join([
         environment_report(settings, gui=True),
-        f"캡처 감시 상태: {watch_state}",
+        f"캡처 감지: {watch_state}",
         f"클립보드 샘플 검사: {clipboard_state}",
         f"이벤트 로그: {logging_status()}",
         "",
-        "최근 이벤트 (개인 경로 및 내용 제외)",
+        "최근 기록 (개인 정보 제외)",
         * (recent_events() or ["기록 없음"]),
     ])

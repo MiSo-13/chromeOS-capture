@@ -159,7 +159,7 @@ def apply_effect(image: QImage, item: Annotation) -> None:
                                          Qt.TransformationMode.SmoothTransformation)
         patch = patch.scaled(region.size(), Qt.AspectRatioMode.IgnoreAspectRatio, mode)
         if patch.isNull():
-            raise MemoryError("이미지 효과 메모리를 할당하지 못했습니다.")
+            raise MemoryError("효과를 적용할 메모리가 부족합니다.")
     painter = QPainter(image)
     try:
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
@@ -177,7 +177,7 @@ def render_image(source: QImage, annotations: list[Annotation]) -> QImage:
     # 원본 메타데이터나 편집 객체를 결과 파일에 포함하지 않고 픽셀만 합성합니다.
     image = QImage(source.size(), QImage.Format.Format_ARGB32_Premultiplied)
     if image.isNull():
-        raise MemoryError("합성 이미지 메모리를 할당하지 못했습니다.")
+        raise MemoryError("이미지 편집에 필요한 메모리가 부족합니다.")
     painter = QPainter(image)
     try:
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
@@ -195,7 +195,7 @@ def render_image(source: QImage, annotations: list[Annotation]) -> QImage:
             else:
                 if not painter.isActive():
                     if not painter.begin(image):
-                        raise MemoryError("이미지 합성 도구를 초기화하지 못했습니다.")
+                        raise MemoryError("이미지를 편집할 수 없습니다.")
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
                 paint_annotation(painter, annotation)
