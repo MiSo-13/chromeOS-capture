@@ -2,7 +2,6 @@
 
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,46 +24,47 @@ def _supported() -> bool:
     )
 
 
-def _systemctl(*args: str) -> subprocess.CompletedProcess:
-    executable = shutil.which("systemctl")
-    if executable is None:
-        raise OSError("systemctl을 찾을 수 없습니다.")
-    env = os.environ.copy()
-    # PyInstaller의 라이브러리 경로가 시스템 명령에 영향을 주지 않게 합니다.
-    if getattr(sys, "frozen", False):
-        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
-        if original is None:
-            env.pop("LD_LIBRARY_PATH", None)
-        else:
-            env["LD_LIBRARY_PATH"] = original
-    env["LC_ALL"] = "C"
-    return subprocess.run(
-        [executable, "--user", *args], env=env, capture_output=True,
-        text=True, timeout=5, check=False,
-    )
+def _user_unit_dir() -> Path:
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if not config.is_absolute():
+        config = Path.home() / ".config"
+    return config / "systemd/user"
+
+
+def _startup_link() -> Path:
+    return _user_unit_dir() / "default.target.wants" / SERVICE
 
 
 def autostart_status() -> bool | None:
     if not _supported():
         return None
     try:
-        result = _systemctl("is-enabled", SERVICE)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.stdout.strip() == "enabled":
-        return True
-    if result.stdout.strip() == "disabled":
+        # 사용자 지정 서비스 또는 마스크가 있으면 덮어쓰지 않습니다.
+        override = _user_unit_dir() / SERVICE
+        if override.is_symlink() or override.exists():
+            return None
+        link = _startup_link()
+        if link.is_symlink():
+            return True if link.resolve() == UNIT_PATH.resolve() else None
+        if link.exists():
+            return None
         return False
-    return None
+    except (OSError, RuntimeError):
+        return None
 
 
 def set_autostart(enabled: bool) -> None:
-    if not _supported():
-        raise OSError("설치된 ChromeOS Linux 앱에서만 자동 실행을 설정할 수 있습니다.")
-    try:
-        # 현재 프로세스는 그대로 두고 다음 Linux 시작에만 적용합니다.
-        result = _systemctl("enable" if enabled else "disable", "--no-reload", SERVICE)
-    except subprocess.TimeoutExpired as exc:
-        raise OSError("자동 실행 설정 시간이 초과되었습니다.") from exc
-    if result.returncode or autostart_status() is not enabled:
-        raise OSError("자동 실행 설정을 변경하지 못했습니다. Linux 사용자 서비스를 확인하세요.")
+    current = autostart_status()
+    if current is None:
+        raise OSError("자동 실행 설정을 확인할 수 없습니다. Linux 사용자 서비스를 확인하세요.")
+    if current == enabled:
+        return
+
+    # systemctl enable과 같은 사용자 서비스 링크입니다.
+    # 현재 서비스는 재시작하지 않고 다음 Linux 시작 때 적용합니다.
+    link = _startup_link()
+    if enabled:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(UNIT_PATH)
+    else:
+        link.unlink()

@@ -1,4 +1,3 @@
-import subprocess
 from pathlib import Path
 import shutil
 
@@ -13,55 +12,51 @@ from capture_app.settings import Settings, load_settings, save_settings
 from capture_app.window import MainWindow
 
 
-def test_autostart_service_changes_only_future_start(monkeypatch):
-    state = False
-    calls = []
-
-    def systemctl(*args):
-        nonlocal state
-        calls.append(args)
-        if args[0] == "is-enabled":
-            return subprocess.CompletedProcess(args, 0 if state else 1,
-                                               "enabled\n" if state else "disabled\n", "")
-        state = args[0] == "enable"
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    monkeypatch.setattr(autostart, "_supported", lambda: True)
-    monkeypatch.setattr(autostart, "_systemctl", systemctl)
-    assert autostart.autostart_status() is False
-    autostart.set_autostart(True)
-    assert autostart.autostart_status() is True
-    autostart.set_autostart(False)
-    assert autostart.autostart_status() is False
-    assert ("enable", "--no-reload", autostart.SERVICE) in calls
-    assert ("disable", "--no-reload", autostart.SERVICE) in calls
-    assert all("--now" not in call for call in calls)
-
-
-def test_user_unit_registration_without_starting_process(monkeypatch, tmp_path):
-    if shutil.which("systemctl") is None:
-        pytest.skip("systemctl이 없습니다.")
+@pytest.fixture
+def user_service(monkeypatch, tmp_path):
     config = tmp_path / "config"
-    units = config / "systemd/user"
-    units.mkdir(parents=True)
-    unit = units / autostart.SERVICE
+    unit = tmp_path / "usr/lib/systemd/user" / autostart.SERVICE
+    unit.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[1] / "packaging" / autostart.SERVICE, unit)
-    runtime = tmp_path / "runtime"
-    runtime.mkdir(mode=0o700)
-    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
-    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setattr(autostart, "UNIT_PATH", unit)
     monkeypatch.setattr(autostart, "_supported", lambda: True)
-    target = units / "default.target.wants" / autostart.SERVICE
+    return unit, config / "systemd/user/default.target.wants" / autostart.SERVICE
+
+
+def test_autostart_registration_only_creates_user_service_link(user_service):
+    unit, target = user_service
     assert autostart.autostart_status() is False
     autostart.set_autostart(True)
     assert target.is_symlink()
     assert target.resolve() == unit
+    assert autostart.autostart_status() is True
+    autostart.set_autostart(True)
     autostart.set_autostart(False)
     assert not target.is_symlink()
     assert autostart.autostart_status() is False
+    assert unit.is_file()
+
+
+def test_autostart_preserves_user_override_and_conflicting_link(user_service, tmp_path):
+    _, target = user_service
+    target.parent.mkdir(parents=True)
+    custom = tmp_path / "custom.service"
+    custom.write_text("custom")
+    target.symlink_to(custom)
+    assert autostart.autostart_status() is None
+    with pytest.raises(OSError):
+        autostart.set_autostart(False)
+    assert target.resolve() == custom
+
+    target.unlink()
+    override = target.parent.parent / autostart.SERVICE
+    override.symlink_to("/dev/null")
+    assert autostart.autostart_status() is None
+    with pytest.raises(OSError):
+        autostart.set_autostart(True)
+    assert override.is_symlink()
+    assert not target.exists()
 
 
 def test_source_run_cannot_change_installed_service(monkeypatch):
@@ -70,29 +65,6 @@ def test_source_run_cannot_change_installed_service(monkeypatch):
     assert autostart.autostart_status() is None
     with pytest.raises(OSError):
         autostart.set_autostart(True)
-
-
-def test_systemctl_error_reported(monkeypatch):
-    monkeypatch.setattr(autostart, "_supported", lambda: True)
-    monkeypatch.setattr(autostart, "_systemctl", lambda *args: subprocess.CompletedProcess(args, 1, "", "failed"))
-    with pytest.raises(OSError):
-        autostart.set_autostart(True)
-
-
-def test_frozen_systemctl_uses_original_system_library_path(monkeypatch):
-    monkeypatch.setattr(autostart.sys, "frozen", True, raising=False)
-    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/chromeos-capture/_internal")
-    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
-    monkeypatch.setattr(autostart.shutil, "which", lambda _name: "/usr/bin/systemctl")
-
-    def run(args, **kwargs):
-        assert args == ["/usr/bin/systemctl", "--user", "is-enabled", autostart.SERVICE]
-        assert kwargs["env"]["LD_LIBRARY_PATH"] == "/usr/local/lib"
-        assert "LD_LIBRARY_PATH_ORIG" not in kwargs["env"]
-        return subprocess.CompletedProcess(args, 0, "enabled\n", "")
-
-    monkeypatch.setattr(autostart.subprocess, "run", run)
-    assert autostart._systemctl("is-enabled", autostart.SERVICE).returncode == 0
 
 
 def test_preferences_opt_in_cancel_confirm_and_failure(monkeypatch, tmp_path):
