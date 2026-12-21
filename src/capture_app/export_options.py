@@ -46,16 +46,16 @@ def filename_stem(pattern: str, now: datetime | None = None) -> str:
     def substitute(match):
         token = match.group(1)
         if token not in _FILENAME_TOKENS:
-            raise ValueError("지원하지 않는 파일명 변수입니다.")
+            raise ValueError("사용할 수 없는 파일명 변수입니다.")
         return now.strftime(_FILENAME_TOKENS[token])
 
     stem = re.sub(r"\{([^{}]*)\}", substitute, pattern)
     if (not stem or stem != stem.strip() or stem.endswith(".")
             or any(char in '<>:"/\\|?*{}' or ord(char) < 32 or ord(char) == 127 for char in stem)
             or stem.split(".", 1)[0].upper() in _RESERVED_NAMES):
-        raise ValueError("파일명에 사용할 수 없는 문자가 있거나 이름이 비어 있습니다.")
+        raise ValueError("파일명이 비어 있거나 사용할 수 없는 문자가 있습니다.")
     if any(stem.lower().endswith(ext) for spec in FORMATS.values() for ext in spec.extensions):
-        raise ValueError("파일 확장자는 자동으로 붙습니다. 이름에서 확장자를 빼 주세요.")
+        raise ValueError("확장자는 자동으로 붙으니 파일명에서 빼 주세요.")
     try:
         if len(stem.encode("utf-8")) > 200:
             raise ValueError("파일명이 너무 깁니다.")

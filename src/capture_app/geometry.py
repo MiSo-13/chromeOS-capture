@@ -24,7 +24,7 @@ class ImageGeometry:
         # 현재 자르기 영역을 원본 좌표로 역변환해 다음 변환의 경계로 사용합니다.
         inverse, valid = self.matrix.inverted()
         if not valid:
-            raise ValueError("이미지 변환을 계산할 수 없습니다.")
+            raise ValueError("이미지를 변환할 수 없습니다.")
         region = inverse.mapRect(QRectF(crop)).intersected(self.original_region)
         matrix = self.matrix * local
         if (region.isEmpty() or not matrix.isInvertible()
@@ -69,7 +69,7 @@ def render_geometry(original: QImage, geometry: ImageGeometry) -> QImage:
         return QImage(original)
     image = QImage(geometry.size, QImage.Format.Format_ARGB32_Premultiplied)
     if image.isNull():
-        raise MemoryError("이미지 변환 메모리가 부족합니다.")
+        raise MemoryError("이미지를 변환할 메모리가 부족합니다.")
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     try:
