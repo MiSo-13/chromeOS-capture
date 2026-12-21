@@ -1,0 +1,13 @@
+Qt 6.7.3 upstream source archives (SHA-256)
+Base URL: https://download.qt.io/archive/qt/6.7/6.7.3/submodules/
+8ccbb9ab055205ac76632c9eeddd1ed6fc66936fc56afc2ed0fd5d9e23da3097  qtbase-everywhere-src-6.7.3.tar.xz
+40142cb71fb1e07ad612bc361b67f5d54cd9367f9979ae6b86124a064deda06b  qtsvg-everywhere-src-6.7.3.tar.xz
+e326c7ceb628f503bfc20577d5d2df9690ee10db08eb940cb80c759a6972b2b5  qtwayland-everywhere-src-6.7.3.tar.xz
+9fd58144081654c3373768dd96ead294023830927b14fe3d3c1ef641fb324753  qtimageformats-everywhere-src-6.7.3.tar.xz
+
+Qt translations: https://download.qt.io/archive/qt/6.7/6.7.3/submodules/qttranslations-everywhere-src-6.7.3.tar.xz
+ICU 73.2: https://github.com/unicode-org/icu/releases/tag/release-73-2
+
+The notices were extracted from the upstream qt_attribution.json and LICENSES
+files. Notice IDs refer to sections in license-texts-*.txt. Full source
+module notices are retained, even if some components are not packaged.

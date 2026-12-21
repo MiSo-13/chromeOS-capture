@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "chromeos-capture"
 dynamic = ["version"]
 description = "ChromeOS용 캡처 이미지 편집기"
 readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["PyQt6>=6.6,<7", "Pillow>=12,<14"]
 

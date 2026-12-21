@@ -1,0 +1,213 @@
+qtwayland 6.7.3 — upstream notices from qt_attribution.json and LICENSES.
+Includes notices for the full source module, not only the packaged binary subset.
+https://download.qt.io/archive/qt/6.7/6.7.3/submodules/qtwayland-everywhere-src-6.7.3.tar.xz
+
+Wayland Fullscreen Shell Protocol
+Version: unstable v1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/unstable/fullscreen-shell/fullscreen-shell-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2016 Yong Bakos
+Copyright © 2015 Jason Ekstrand
+Copyright © 2015 Jonas Ådahl
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Protocol
+Version: 1.19.0
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland/raw/1.19.0/protocol/wayland.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2008-2011 Kristian Høgsberg
+Copyright © 2010-2011 Intel Corporation
+Copyright © 2012-2013 Collabora, Ltd.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland IVI Extension Protocol
+Version: 1.9.1
+Homepage: https://at.projects.genivi.org/wiki/display/WIE/Wayland+IVI+Extension+Home
+DownloadLocation: https://github.com/GENIVI/wayland-ivi-extension/releases/tag/1.9.1
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright (C) 2013 DENSO CORPORATION
+Copyright (c) 2013 BMW Car IT GmbH
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Pointer Gestures Protocol
+Version: unstable v1, version 2
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://cgit.freedesktop.org/wayland/wayland-protocols/plain/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2015, 2016 Red Hat
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Primary Selection Protocol
+Version: 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/unstable/primary-selection/primary-selection-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2015, 2016 Red Hat
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Scaler Protocol
+Version: 2
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/weston/raw/1.11/protocol/scaler.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2013-2014 Collabora, Ltd.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Tablet Protocol
+Version: unstable v2, version 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://cgit.freedesktop.org/wayland/wayland-protocols/plain/unstable/tablet/tablet-unstable-v2.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright 2014 © Stephen "Lyude" Chandler Paul
+Copyright 2015-2016 © Red Hat, Inc.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Text Input Protocol
+Version: unstable v3
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://cgit.freedesktop.org/wayland/wayland-protocols/plain/unstable/text-input/text-input-unstable-v3.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2012, 2013 Intel Corporation
+Copyright © 2015, 2016 Jan Arne Petersen
+Copyright © 2017, 2018 Red Hat, Inc.
+Copyright © 2018       Purism SPC
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Viewporter Protocol
+Version: 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/stable/viewporter/viewporter.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2013-2016 Collabora, Ltd.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland xdg-activation Protocol
+Version: unstable v1, version 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/xdg-activation/xdg-activation-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2020 Aleix Pol Gonzalez &lt;aleixpol@kde.org&gt;
+Copyright © 2020 Carlos Garnacho &lt;carlosg@gnome.org&gt;
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland xdg-decoration Protocol
+Version: unstable v1, version 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2018 Simon Ser
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland XDG Output Protocol
+Version: unstable v1, version 3
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/unstable/xdg-output/xdg-output-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2017 Red Hat Inc.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland XDG Shell Protocol
+Version: 1.18
+Homepage: https://gitlab.freedesktop.org/wayland/wayland-protocols/
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/tree/1.18/
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2008-2013 Kristian Høgsberg
+Copyright © 2013      Rafael Antognolli
+Copyright © 2013      Jasper St. Pierre
+Copyright © 2010-2013 Intel Corporation
+Copyright © 2015-2017 Samsung Electronics Co., Ltd
+Copyright © 2015-2017 Red Hat Inc.
+
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Text Input Protocol v1
+Version: unstable v1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/text-input/text-input-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2012, 2013 Intel Corporation
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Text Input Protocol v2
+Version: unstable v2
+Homepage: https://wayland.freedesktop.org
+License: HPND License
+LicenseId: HPND
+Copyright: Copyright © 2012, 2013 Intel Corporation
+Copyright © 2015, 2016 Jan Arne Petersen
+Notice HPND_LICENSE.txt: 8172d52f3b7b
+
+Wayland Linux Dmabuf Unstable V1 Protocol
+Version: unstable v1, version 3
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2014, 2015 Collabora, Ltd.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland EGLStream Controller Protocol
+Version: 1.1.1
+Homepage: https://github.com/NVIDIA/egl-wayland
+DownloadLocation: https://raw.githubusercontent.com/NVIDIA/egl-wayland/1.1.1/wayland-eglstream/wayland-eglstream-controller.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright (c) 2017, NVIDIA CORPORATION. All rights reserved.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Presentation Time Protocol
+Version: 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/raw/1.18/stable/presentation-time/presentation-time.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2013, 2014 Collabora, Ltd.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland XDG Foreign Protocol
+Version: 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/raw/1.25/unstable/xdg-foreign/xdg-foreign-unstable-v2.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2015-2016 Red Hat Inc.
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+Wayland Fractional Scale Protocol
+Version: 1
+Homepage: https://wayland.freedesktop.org
+DownloadLocation: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/raw/1.31/unstable/fractional-scale/fractional-scale-v1.xml
+License: MIT License
+LicenseId: MIT
+Copyright: Copyright © 2022 Kenny Levinsen
+Notice MIT_LICENSE.txt: a8341b9c90ef
+
+BSD-3-Clause.txt: 9f0490f18656
+
+GFDL-1.3-no-invariants-only.txt: 110535522396
+
+GPL-2.0-only.txt: 8177f9751321
+
+GPL-3.0-only.txt: 8ceb4b9ee5ad
+
+LGPL-3.0-only.txt: da7eabb7bafd
+
+LicenseRef-Qt-Commercial.txt: 9b1f50aae626
+
+Qt-GPL-exception-1.0.txt: 40678d338ce5
