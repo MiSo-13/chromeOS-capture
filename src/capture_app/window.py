@@ -283,6 +283,8 @@ class MainWindow(QMainWindow):
                           ("자르기", "crop"), ("모자이크", "mosaic"), ("블러", "blur"),
                           ("검은색 가리기", "redact")):
             action = self._action(tools, name, lambda checked, k=key: self.change_tool(k), icon=key, image=True)
+            if key == "highlighter":
+                action.setToolTip("형광펜 (Shift: 직선)")
             action.setCheckable(True)
             group.addAction(action)
             action.setChecked(key == self.canvas.tool)
@@ -330,6 +332,9 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.watch_label)
         self.dimension_label = QLabel()
         self.statusBar().addPermanentWidget(self.dimension_label)
+        self.credit_label = QLabel("made by MiSo")
+        self.credit_label.setObjectName("appCredit")
+        self.statusBar().addPermanentWidget(self.credit_label)
 
     def _spin(self, toolbar, name, minimum, maximum, callback):
         label = toolbar.addWidget(QLabel(f" {name} "))
@@ -344,6 +349,8 @@ class MainWindow(QMainWindow):
         app.setPalette(palette)
         dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
         self.canvas.setBackgroundBrush(QColor("#303238" if dark else "#dce0e6"))
+        credit_color = "#a6b3c2" if dark else "#718092"
+        self.credit_label.setStyleSheet(f"color: {credit_color}; font-size: 11px; padding: 2px 4px;")
         color = palette.color(QPalette.ColorRole.WindowText)
         for action, icon in self.icon_actions:
             action.setIcon(tool_icon(icon, color))
@@ -371,6 +378,8 @@ class MainWindow(QMainWindow):
         self.settings.last_tool = tool
         if tool in ("mosaic", "blur"):
             self.statusBar().showMessage("민감한 정보는 검은색 가리기를 사용하세요.", 8000)
+        elif tool == "highlighter":
+            self.statusBar().showMessage("Shift를 누른 채 드래그하면 직선으로 그립니다.", 5000)
         elif tool == "crop":
             self.statusBar().showMessage("남길 영역을 드래그하세요. (취소: Ctrl+Z)", 8000)
 

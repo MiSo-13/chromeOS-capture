@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from math import sqrt
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -19,6 +20,22 @@ from capture_app.rendering import (
 from capture_app.geometry import ImageGeometry, geometry_operation, render_geometry
 
 RESIZABLE_TOOLS = frozenset({"rectangle", "ellipse"}) | EFFECT_TOOLS
+DIAGONAL_THRESHOLD = sqrt(2) - 1
+
+
+def straight_highlighter_end(start: QPointF, end: QPointF, bounds: QRect) -> QPointF:
+    """가장 가까운 45도 단위 방향으로 맞추고 이미지 안에 유지합니다."""
+    dx, dy = end.x() - start.x(), end.y() - start.y()
+    ax, ay = abs(dx), abs(dy)
+    if ay <= ax * DIAGONAL_THRESHOLD:
+        return QPointF(end.x(), start.y())
+    if ax <= ay * DIAGONAL_THRESHOLD:
+        return QPointF(start.x(), end.y())
+    sx, sy = (1 if dx > 0 else -1), (1 if dy > 0 else -1)
+    limit_x = bounds.right() - start.x() if sx > 0 else start.x() - bounds.left()
+    limit_y = bounds.bottom() - start.y() if sy > 0 else start.y() - bounds.top()
+    distance = min((ax + ay) / 2, limit_x, limit_y)
+    return start + QPointF(sx * distance, sy * distance)
 
 
 @dataclass(frozen=True)
@@ -133,6 +150,7 @@ class Canvas(QGraphicsView):
         self.drag_origin = QPointF()
         self.resizing = False
         self.preview: Annotation | None = None
+        self._highlighter_points: list[QPointF] = []
         self.layer: AnnotationLayer | None = None
         self.tool = "rectangle"
         self.color = "#ff3030"
@@ -395,8 +413,33 @@ class Canvas(QGraphicsView):
         self.preview = None
         self.drag_index = None
         self.resizing = False
+        self._highlighter_points.clear()
         if self.layer is not None:
             self.layer.update()
+
+    def _update_highlighter_preview(self, straight: bool) -> None:
+        if straight:
+            start = self._highlighter_points[0]
+            end = straight_highlighter_end(start, self._highlighter_points[-1], self.crop_rect)
+            points = (start, end) if start != end else (start,)
+        else:
+            points = tuple(self._highlighter_points)
+        self.preview = replace(self.preview, points=points)
+        self.layer.update()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Shift and self._highlighter_points:
+            self._update_highlighter_preview(True)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key.Key_Shift and self._highlighter_points:
+            self._update_highlighter_preview(False)
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or self.source.isNull():
@@ -423,6 +466,8 @@ class Canvas(QGraphicsView):
                 self._append(self._annotation([point], text))
         else:
             self.preview = self._annotation([point])
+            if self.tool == "highlighter":
+                self._highlighter_points = [point]
             self.layer.update()
         event.accept()
 
@@ -448,9 +493,15 @@ class Canvas(QGraphicsView):
             return super().mouseMoveEvent(event)
         point = self._point(event)
         previous = self.preview
-        points = previous.points + (point,) if previous.tool in ("pen", "highlighter") else (previous.points[0], point)
-        self.preview = replace(previous, points=points)
-        self.layer.update()
+        if previous.tool == "highlighter":
+            # Shift를 중간에 눌렀다 놓아도 원래 자유선 좌표는 보존합니다.
+            if self._highlighter_points[-1] != point:
+                self._highlighter_points.append(point)
+            self._update_highlighter_preview(bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+        else:
+            points = previous.points + (point,) if previous.tool == "pen" else (previous.points[0], point)
+            self.preview = replace(previous, points=points)
+            self.layer.update()
         event.accept()
 
     def mouseReleaseEvent(self, event):
@@ -472,6 +523,7 @@ class Canvas(QGraphicsView):
             return super().mouseReleaseEvent(event)
         self.mouseMoveEvent(event)
         item, self.preview = self.preview, None
+        self._highlighter_points.clear()
         if item.tool == "crop":
             self.crop_to(annotation_bounds(item))
             self.layer.update()

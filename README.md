@@ -66,6 +66,7 @@ sudo apt install ./chromeos-capture_0.1.0_amd64.deb
 | Ctrl+C | 복사 |
 | Ctrl+S / Ctrl+Shift+S | 저장 / 다른 이름으로 저장 |
 | Ctrl+Z / Ctrl+Y | 실행 취소 / 다시 실행 |
+| Shift+드래그 | 형광펜 직선 그리기 |
 | Ctrl+W / Ctrl+Q | 이미지 닫기 / 종료 |
 | Ctrl+, / F1 | 환경 설정 / 캡처 사용법 |
 
