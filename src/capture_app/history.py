@@ -25,7 +25,13 @@ class HistoryEntry:
 
     @property
     def source_bytes(self) -> int:
-        return self.document.source.sizeInBytes()
+        # 이동/크기 조절 이력에서 같은 사진을 공유하므로 중복해서 계산하지 않습니다.
+        images = {}
+        for state in (self.document.state, self.saved_state, *self.document.undo_items, *self.document.redo_items):
+            for item in state.annotations:
+                if item.image is not None:
+                    images[item.image.cacheKey()] = item.image.sizeInBytes()
+        return self.document.source.sizeInBytes() + sum(images.values())
 
 
 class CaptureHistory:
@@ -50,6 +56,9 @@ class CaptureHistory:
 
     def can_accept(self, source_bytes: int) -> bool:
         return self._remaining_for(source_bytes) is not None
+
+    def can_add_overlay(self, image: QImage) -> bool:
+        return sum(entry.source_bytes for entry in self.entries) + image.sizeInBytes() <= self.max_source_bytes
 
     def append(self, image: QImage, label: str) -> HistoryEntry | None:
         if image.isNull():

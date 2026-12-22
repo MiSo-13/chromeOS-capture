@@ -249,13 +249,18 @@ class MainWindow(QMainWindow):
         self._action(toolbar, "캡처 사용법", self.capture_help, "Ctrl+N", "help")
         self._action(toolbar, "다음 캡처", self.next_capture, icon="next")
         self._action(toolbar, "열기", self.open_image, "Ctrl+O", "open")
-        self._action(toolbar, "붙여넣기", self.paste_image, "Ctrl+V", "paste")
+        self.paste_action = self._action(toolbar, "붙여넣기", self.paste_image, "Ctrl+V", "paste")
+        paste_new_action = self._action(toolbar, "새 이미지로 붙여넣기", self.paste_new_image,
+                                        "Ctrl+Shift+V", "paste_new")
         toolbar.addSeparator()
         self._action(toolbar, "복사", self.copy_image, "Ctrl+C", "copy", True)
         self._action(toolbar, "저장", self.save_image, "Ctrl+S", "save", True)
         self._action(toolbar, "다른 이름으로 저장", self.save_as, "Ctrl+Shift+S", image=True)
         toolbar.addSeparator()
         image_menu = self.menuBar().addMenu("이미지")
+        image_menu.addAction(self.paste_action)
+        image_menu.addAction(paste_new_action)
+        image_menu.addSeparator()
         for label, operation in (("왼쪽 회전", "rotate_left"), ("오른쪽 회전", "rotate_right"),
                                  ("좌우 반전", "flip_horizontal"), ("상하 반전", "flip_vertical")):
             action = self._action(toolbar, label, lambda checked, op=operation: self.canvas.transform_image(op),
@@ -278,6 +283,7 @@ class MainWindow(QMainWindow):
         tools = self._toolbar("편집")
         group = QActionGroup(self)
         group.setExclusive(True)
+        self.tool_actions = {}
         for name, key in (("선택", "select"), ("펜", "pen"), ("형광펜", "highlighter"),
                           ("사각형", "rectangle"), ("타원", "ellipse"), ("직선", "line"),
                           ("화살표", "arrow"), ("텍스트", "text"), ("번호", "number"), ("체크", "check"),
@@ -290,6 +296,7 @@ class MainWindow(QMainWindow):
                 action.setToolTip("체크 표시 (클릭)")
             action.setCheckable(True)
             group.addAction(action)
+            self.tool_actions[key] = action
             action.setChecked(key == self.canvas.tool)
         tools.addSeparator()
         self.text_action = self._action(tools, "텍스트 수정", self.canvas.edit_text, image=True)
@@ -410,12 +417,13 @@ class MainWindow(QMainWindow):
         drawing = tool in {"pen", "highlighter", "rectangle", "ellipse", "line", "arrow", "text", "number", "check"}
         names = {"select": "선택", "pen": "펜", "highlighter": "형광펜", "rectangle": "사각형",
                  "ellipse": "타원", "line": "직선", "arrow": "화살표", "text": "텍스트", "number": "번호",
-                 "check": "체크",
+                 "check": "체크", "image": "사진",
                  "crop": "자르기", "mosaic": "모자이크", "blur": "블러", "redact": "검은색 가리기"}
         self.tool_label.setText(names[tool] if has_image else "이미지 없음")
         self.font_widgets[0].defaultWidget().setText(" 크기 " if tool == "check" else " 글자 크기 ")
         for actions, visible in ((self.color_widgets, drawing), (self.width_widgets, drawing and tool not in {"text", "number", "check"}),
-                                 (self.font_widgets, tool in {"text", "number", "check"}), (self.opacity_widgets, drawing),
+                                 (self.font_widgets, tool in {"text", "number", "check"}),
+                                 (self.opacity_widgets, drawing or tool == "image"),
                                  (self.effect_widgets, tool in {"mosaic", "blur"})):
             for action in actions:
                 action.setVisible(has_image and visible)
@@ -426,6 +434,7 @@ class MainWindow(QMainWindow):
         self.delete_action.setEnabled(item is not None)
         self.undo_action.setEnabled(bool(self.canvas.undo_items))
         self.redo_action.setEnabled(bool(self.canvas.redo_items))
+        self.paste_action.setToolTip("사진 붙여넣기 (Ctrl+V)" if has_image else "붙여넣기 (Ctrl+V)")
 
     def _show_color(self, color):
         pixmap = QPixmap(18, 18)
@@ -703,7 +712,8 @@ class MainWindow(QMainWindow):
             "전체 화면: Ctrl+창 표시\n"
             "영역/창: Ctrl+Shift+창 표시\n\n"
             "앱이 켜져 있으면 캡처가 자동으로 열립니다.\n"
-            "이미지 붙여넣기: Ctrl+V"
+            "사진 붙여넣기: Ctrl+V\n"
+            "새 이미지로 붙여넣기: Ctrl+Shift+V"
         )
         settings = dialog.addButton("환경 설정", QMessageBox.ButtonRole.ActionRole)
         close = dialog.addButton("닫기", QMessageBox.ButtonRole.RejectRole)
@@ -767,12 +777,35 @@ class MainWindow(QMainWindow):
             else:
                 self._load(image)
 
-    def paste_image(self):
+    def _clipboard_image(self) -> QImage:
         image = QApplication.clipboard().image()
         if image.isNull():
             event("clipboard.paste_empty")
             QMessageBox.information(self, "붙여넣기", "클립보드에 이미지가 없습니다.")
-        else:
+        return image
+
+    def paste_image(self):
+        if self.canvas.source.isNull():
+            self.paste_new_image()
+            return
+        if not self._can_export():
+            return
+        image = self._clipboard_image()
+        if image.isNull():
+            return
+        if not self.history.can_add_overlay(image):
+            self.statusBar().showMessage("사진을 넣을 공간이 부족합니다. 다른 이미지를 닫거나 작은 사진을 복사하세요.", 6000)
+            return
+        if self.canvas.add_image(image):
+            self.tool_actions["select"].setChecked(True)
+            self.settings.last_tool = "select"
+            self.statusBar().showMessage("사진 추가: 드래그로 이동, 모서리로 크기 조절", 5000)
+
+    def paste_new_image(self):
+        if not self.canvas.source.isNull() and not self._can_export():
+            return
+        image = self._clipboard_image()
+        if not image.isNull():
             self._load(image, "붙여넣기")
 
     def _can_export(self):

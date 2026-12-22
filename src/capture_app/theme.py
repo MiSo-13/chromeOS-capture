@@ -39,6 +39,7 @@ PATHS = {
     "next": '<path d="M5 5l10 7-10 7zM19 5v14"/>',
     "open": '<path d="M3 7V5h7l2 3h9v11H3zM3 19l4-9h14"/>',
     "paste": '<rect x="6" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="8" height="4" rx="1"/>',
+    "paste_new": '<rect x="4" y="5" width="16" height="16" rx="2"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 13h8m-4-4v8"/>',
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H4v12"/>',
     "save": '<path d="M4 3h13l4 4v14H3V3z"/><path d="M7 3v7h10V3M7 21v-7h10v7"/>',
     "select": '<path d="M5 3l14 10-7 1-3 7z"/>',
