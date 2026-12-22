@@ -51,12 +51,7 @@ class MainWindow(QMainWindow):
         self.canvas = Canvas()
         self.saved_state = self.canvas.state()
         self.canvas.tool = self.settings.last_tool
-        self.canvas.color = self.settings.stroke_color
-        self.canvas.stroke_width = self.settings.stroke_width
-        self.canvas.font_size = self.settings.font_size
-        self.canvas.fill = self.settings.fill
-        self.canvas.opacity = self.settings.opacity
-        self.canvas.effect_strength = self.settings.effect_strength
+        self._apply_tool_style(self.settings.last_tool)
         self.canvas.changed.connect(self._changed)
         self.canvas.operation_failed.connect(lambda message: self.statusBar().showMessage(message, 6000))
         self.system_palette = QPalette(QApplication.palette())
@@ -383,9 +378,25 @@ class MainWindow(QMainWindow):
             self._start_watcher()
         self._sync_tray()
 
+    def _apply_tool_style(self, tool):
+        style = self.settings.style_for(tool)
+        self.canvas.color = style.stroke_color
+        self.canvas.stroke_width = style.stroke_width
+        self.canvas.font_size = style.font_size
+        self.canvas.fill = style.fill
+        self.canvas.opacity = style.opacity
+        self.canvas.effect_strength = style.effect_strength
+
+    def _remember_tool(self, tool):
+        self.tool_actions[tool].setChecked(True)
+        if self.settings.last_tool != tool:
+            self.settings.last_tool = tool
+            self._persist()
+
     def change_tool(self, tool):
+        self._apply_tool_style(tool)
         self.canvas.set_tool(tool)
-        self.settings.last_tool = tool
+        self._remember_tool(tool)
         if tool in ("mosaic", "blur"):
             self.statusBar().showMessage("민감한 정보는 검은색 가리기를 사용하세요.", 8000)
         elif tool == "highlighter":
@@ -442,22 +453,27 @@ class MainWindow(QMainWindow):
         self.color_action.setIcon(QIcon(pixmap))
 
     def change_color(self, color):
-        self.canvas.color = color
-        self.settings.stroke_color = color
-        self.canvas.replace_selected(color=color)
-        self._show_color(color)
+        self._change_tool_style("stroke_color", color, "color", color)
 
     def change_width(self, value):
-        self.canvas.stroke_width = value
-        self.settings.stroke_width = value
         item = self.canvas.selected_item()
         width = max(12, value * 4) if item and item.tool == "highlighter" else value
-        self.canvas.replace_selected(width=width)
+        self._change_tool_style("stroke_width", value, "width", width)
 
     def change_style(self, name, value):
-        setattr(self.canvas, name, value)
-        setattr(self.settings, name, value)
-        self.canvas.replace_selected(**{name: value})
+        self._change_tool_style(name, value, name, value)
+
+    def _change_tool_style(self, name, value, property_name, property_value):
+        item = self.canvas.selected_item()
+        tool = item.tool if item else self.canvas.tool
+        changed = self.settings.set_tool_style(tool, **{name: value})
+        if tool == self.canvas.tool:
+            self._apply_tool_style(tool)
+        if item is not None:
+            self.canvas.replace_selected(**{property_name: property_value})
+        self._sync_controls()
+        if changed:
+            self._persist()
 
     def _changed(self):
         self.dirty = self.canvas.state() != self.saved_state
@@ -796,9 +812,9 @@ class MainWindow(QMainWindow):
         if not self.history.can_add_overlay(image):
             self.statusBar().showMessage("사진을 넣을 공간이 부족합니다. 다른 이미지를 닫거나 작은 사진을 복사하세요.", 6000)
             return
-        if self.canvas.add_image(image):
-            self.tool_actions["select"].setChecked(True)
-            self.settings.last_tool = "select"
+        if self.canvas.add_image(image, opacity=self.settings.style_for("image").opacity):
+            self._apply_tool_style("select")
+            self._remember_tool("select")
             self.statusBar().showMessage("사진 추가: 드래그로 이동, 모서리로 크기 조절", 5000)
 
     def paste_new_image(self):

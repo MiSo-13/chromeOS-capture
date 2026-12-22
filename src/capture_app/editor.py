@@ -382,7 +382,7 @@ class Canvas(QGraphicsView):
                      default=0) + 1
         self._append(self._annotation([point], str(number)))
 
-    def add_image(self, image: QImage) -> bool:
+    def add_image(self, image: QImage, *, opacity: int = 100) -> bool:
         if self.source.isNull() or image.isNull() or self.preview is not None or self.drag_index is not None:
             return False
         # 처음에는 자르기 영역 안에 맞춰 배치하고, 원본 사진은 그대로 보관합니다.
@@ -392,7 +392,8 @@ class Canvas(QGraphicsView):
         top_left = bounds.center() - size / 2
         source = QImage(image)
         source.setDevicePixelRatio(1)
-        item = Annotation("image", (top_left, top_left + size), "#000000", 1, image=source)
+        item = Annotation("image", (top_left, top_left + size), "#000000", 1,
+                          opacity=opacity, image=source)
         if not self._commit([*self.annotations, item]):
             return False
         self.set_tool("select")
