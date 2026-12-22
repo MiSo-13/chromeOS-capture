@@ -119,7 +119,7 @@ def test_check_tool_toolbar_and_saved_setting(monkeypatch, tmp_path):
         assert all(action.isVisible() for action in window.opacity_widgets)
         window.font_spin.setValue(36)
         assert window.canvas.font_size == 36
-        assert window.settings.font_size == 36
+        assert window.settings.style_for("check").font_size == 36
         window.change_tool("number")
         assert window.font_widgets[0].defaultWidget().text().strip() == "글자 크기"
     finally:
