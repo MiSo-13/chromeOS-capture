@@ -19,7 +19,7 @@ from capture_app.rendering import (
 
 from capture_app.geometry import ImageGeometry, geometry_operation, render_geometry
 
-RESIZABLE_TOOLS = frozenset({"rectangle", "ellipse"}) | EFFECT_TOOLS
+RESIZABLE_TOOLS = frozenset({"rectangle", "ellipse", "image"}) | EFFECT_TOOLS
 DIAGONAL_THRESHOLD = sqrt(2) - 1
 
 
@@ -304,7 +304,7 @@ class Canvas(QGraphicsView):
         margin = 6 / max(0.01, abs(self.transform().m11()))
         for index in range(len(self.annotations) - 1, -1, -1):
             item = self.annotations[index]
-            padding = margin if item.tool == "check" else max(margin, item.width / 2)
+            padding = margin if item.tool in {"check", "image"} else max(margin, item.width / 2)
             if annotation_bounds(item).adjusted(-padding, -padding, padding, padding).contains(point):
                 return index
         return None
@@ -381,6 +381,23 @@ class Canvas(QGraphicsView):
         number = max((int(item.text) for item in self.annotations if item.tool == "number"),
                      default=0) + 1
         self._append(self._annotation([point], str(number)))
+
+    def add_image(self, image: QImage) -> bool:
+        if self.source.isNull() or image.isNull() or self.preview is not None or self.drag_index is not None:
+            return False
+        # 처음에는 자르기 영역 안에 맞춰 배치하고, 원본 사진은 그대로 보관합니다.
+        bounds = QRectF(self.crop_rect)
+        scale = min(1.0, bounds.width() * 0.75 / image.width(), bounds.height() * 0.75 / image.height())
+        size = QPointF(image.width() * scale, image.height() * scale)
+        top_left = bounds.center() - size / 2
+        source = QImage(image)
+        source.setDevicePixelRatio(1)
+        item = Annotation("image", (top_left, top_left + size), "#000000", 1, image=source)
+        if not self._commit([*self.annotations, item]):
+            return False
+        self.set_tool("select")
+        self.select(len(self.annotations) - 1)
+        return True
 
     def _append(self, annotation: Annotation) -> None:
         self._commit([*self.annotations, annotation])

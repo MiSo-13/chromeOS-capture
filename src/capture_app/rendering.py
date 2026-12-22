@@ -21,6 +21,7 @@ class Annotation:
     opacity: int = 100
     effect_strength: int = 20
     matrix: QTransform = field(default_factory=QTransform)
+    image: QImage | None = None
 
 
 EFFECT_TOOLS = frozenset({"mosaic", "blur", "redact"})
@@ -41,6 +42,13 @@ def _check_mark(item: Annotation) -> tuple[QPolygonF, float]:
 def paint_annotation(painter: QPainter, item: Annotation) -> None:
     painter.save()
     painter.setTransform(item.matrix, True)
+    if item.tool == "image":
+        if item.image is not None and not item.image.isNull():
+            painter.setOpacity(item.opacity / 100)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(_local_bounds(item), item.image, QRectF(item.image.rect()))
+        painter.restore()
+        return
     color = QColor(item.color)
     color.setAlpha(round(255 * item.opacity / 100 * (0.35 if item.tool == "highlighter" else 1)))
     pen = QPen(color, item.width)
@@ -148,6 +156,11 @@ def resize_annotation(item: Annotation, end: QPointF) -> Annotation:
     bounds = annotation_bounds(item)
     start = bounds.topLeft()
     target = QPointF(max(start.x() + 1, end.x()), max(start.y() + 1, end.y()))
+    if item.tool == "image" and not bounds.isEmpty():
+        # 사진은 가로세로 비율을 유지합니다.
+        ratio = min((target.x() - start.x()) / bounds.width(),
+                    (target.y() - start.y()) / bounds.height())
+        target = start + QPointF(bounds.width() * ratio, bounds.height() * ratio)
     inverse, valid = item.matrix.inverted()
     if not valid:
         return item
