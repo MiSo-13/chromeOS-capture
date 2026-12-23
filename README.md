@@ -17,7 +17,7 @@ Free, open-source screenshot editor for ChromeOS / Chromebook (Linux development
 
 ```bash
 sudo apt update
-sudo apt install ./chromeos-capture_0.1.1_amd64.deb
+sudo apt install ./chromeos-capture_0.2.0_amd64.deb
 ```
 
 앱 런처 → Linux 앱 → ChromeOS 캡처에서 실행하세요. 업데이트도 같은 방법으로 진행하면 설정이 유지됩니다.
