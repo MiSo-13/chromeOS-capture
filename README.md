@@ -6,6 +6,8 @@ Free, open-source screenshot editor for ChromeOS / Chromebook (Linux development
 
 [다운로드 (Releases)](https://github.com/MiSo-13/chromeOS-capture/releases) · [English](README.en.md)
 
+![형광펜, 도형, 화살표, 번호, 체크 표시로 편집한 화면](docs/images/editor.png)
+
 ## 설치 및 업데이트
 
 1. ChromeOS 설정에서 Linux 개발 환경을 켜세요.
