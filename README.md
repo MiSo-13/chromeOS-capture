@@ -39,6 +39,8 @@ sudo apt install ./chromeos-capture_0.1.1_amd64.deb
 
 편집 중 Ctrl+V로 사진을 추가할 수 있습니다. 사진을 드래그해 이동하고 오른쪽 아래 모서리로 크기를 조절하세요. 새 이미지로 붙여넣으려면 Ctrl+Shift+V를 사용하세요.
 
+Linux에서 열 수 있는 이미지 파일을 화면에 끌어 놓으면 열거나 편집 요소로 추가됩니다. 요소를 우클릭하면 순서 변경, 복제, 삭제를 할 수 있습니다.
+
 도구별 색상, 굵기, 크기, 불투명도 등의 마지막 설정은 자동으로 저장됩니다.
 
 ## 저장
@@ -73,6 +75,8 @@ sudo apt install ./chromeos-capture_0.1.1_amd64.deb
 | Ctrl+C | 복사 |
 | Ctrl+S / Ctrl+Shift+S | 저장 / 다른 이름으로 저장 |
 | Ctrl+Z / Ctrl+Y | 실행 취소 / 다시 실행 |
+| Ctrl+D | 선택한 요소 복제 |
+| 방향키 / Shift+방향키 | 선택한 요소 1px / 10px 이동 |
 | Shift+드래그 | 형광펜 직선 그리기 |
 | Ctrl+W / Ctrl+Q | 이미지 닫기 / 종료 |
 | Ctrl+, / F1 | 환경 설정 / 캡처 사용법 |

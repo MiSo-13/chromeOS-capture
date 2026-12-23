@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QFileSystemWatcher, QSignalBlocker, QTimer, QSize, Qt
+from PyQt6.QtCore import QEvent, QFileSystemWatcher, QPointF, QSignalBlocker, QTimer, QSize, Qt
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QLabel, QMainWindow,
@@ -49,6 +49,10 @@ class MainWindow(QMainWindow):
         self.current_entry = None
         self.switching_document = False
         self.canvas = Canvas()
+        self.setAcceptDrops(True)
+        self._drop_viewport = self.canvas.viewport()
+        self._drop_viewport.setAcceptDrops(True)
+        self._drop_viewport.installEventFilter(self)
         self.saved_state = self.canvas.state()
         self.canvas.tool = self.settings.last_tool
         self._apply_tool_style(self.settings.last_tool)
@@ -72,6 +76,7 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
         self.canvas.selection_changed.connect(self._sync_controls)
         self.canvas.zoom_changed.connect(self._zoom_changed)
+        self.canvas.element_menu_requested.connect(self._show_element_menu)
         self.canvas.set_tool(self.settings.last_tool)
         self._apply_theme()
         self._changed()
@@ -253,6 +258,7 @@ class MainWindow(QMainWindow):
         self._action(toolbar, "다른 이름으로 저장", self.save_as, "Ctrl+Shift+S", image=True)
         toolbar.addSeparator()
         image_menu = self.menuBar().addMenu("이미지")
+        edit_menu = self.menuBar().addMenu("편집")
         image_menu.addAction(self.paste_action)
         image_menu.addAction(paste_new_action)
         image_menu.addSeparator()
@@ -299,6 +305,23 @@ class MainWindow(QMainWindow):
         self.undo_action = self._action(tools, "실행 취소", self.canvas.undo, "Ctrl+Z", "undo", True)
         self.redo_action = self._action(tools, "다시 실행", self.canvas.redo, "Ctrl+Y", "redo", True)
         self._action(tools, "작업 취소", self.canvas.cancel_gesture, "Esc", image=True)
+
+        self.duplicate_action = self._action(edit_menu, "복제", self.canvas.duplicate_selected, "Ctrl+D")
+        edit_menu.addSeparator()
+        self.order_actions = {}
+        for label, operation in (("맨 앞으로 가져오기", "front"), ("앞으로 가져오기", "forward"),
+                                 ("뒤로 보내기", "backward"), ("맨 뒤로 보내기", "back")):
+            self.order_actions[operation] = self._action(
+                edit_menu, label, lambda checked, op=operation: self.canvas.reorder_selected(op))
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.text_action)
+        edit_menu.addAction(self.delete_action)
+        self.element_menu = QMenu(self)
+        for action in edit_menu.actions():
+            if action.isSeparator():
+                self.element_menu.addSeparator()
+            else:
+                self.element_menu.addAction(action)
 
         self.addToolBarBreak()
         self.style_toolbar = style = self._toolbar("도구 속성")
@@ -404,6 +427,13 @@ class MainWindow(QMainWindow):
         elif tool == "crop":
             self.statusBar().showMessage("남길 영역을 드래그하세요. (취소: Ctrl+Z)", 8000)
 
+    def _show_element_menu(self, index, position):
+        if self.canvas.tool != "select":
+            self.change_tool("select")
+        self.canvas.select(index)
+        self.canvas.setFocus()
+        self.element_menu.exec(position)
+
     def _sync_controls(self):
         item = self.canvas.selected_item()
         width = item.width if item else self.canvas.stroke_width
@@ -443,6 +473,9 @@ class MainWindow(QMainWindow):
             action.setEnabled(has_image)
         self.text_action.setEnabled(item is not None and item.tool == "text")
         self.delete_action.setEnabled(item is not None)
+        self.duplicate_action.setEnabled(item is not None)
+        for operation, action in self.order_actions.items():
+            action.setEnabled(self.canvas.can_reorder_selected(operation))
         self.undo_action.setEnabled(bool(self.canvas.undo_items))
         self.redo_action.setEnabled(bool(self.canvas.redo_items))
         self.paste_action.setToolTip("사진 붙여넣기 (Ctrl+V)" if has_image else "붙여넣기 (Ctrl+V)")
@@ -793,6 +826,87 @@ class MainWindow(QMainWindow):
             else:
                 self._load(image)
 
+    @staticmethod
+    def _dropped_image_paths(mime_data):
+        paths = []
+        for url in mime_data.urls():
+            if not url.isLocalFile() or not url.toLocalFile():
+                continue
+            path = Path(url.toLocalFile())
+            if format_from_path(path) is not None or path.suffix.lower() == ".bmp":
+                paths.append(path)
+        return paths
+
+    def _accept_image_drag(self, event):
+        if self._dropped_image_paths(event.mimeData()) and event.possibleActions() & Qt.DropAction.CopyAction:
+            # 파일을 이동하거나 삭제하지 않고 읽기만 합니다.
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragEnterEvent(self, event):
+        self._accept_image_drag(event)
+
+    def dragMoveEvent(self, event):
+        self._accept_image_drag(event)
+
+    def dropEvent(self, event):
+        self._drop_images(event, self)
+
+    def eventFilter(self, watched, event):
+        # QGraphicsView의 기본 드롭 처리 대신 편집 화면에 사진을 삽입합니다.
+        if watched is getattr(self, "_drop_viewport", None):
+            if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove):
+                self._accept_image_drag(event)
+                return True
+            if event.type() == QEvent.Type.Drop:
+                self._drop_images(event, watched)
+                return True
+        return super().eventFilter(watched, event)
+
+    def _drop_images(self, event, target):
+        paths = self._dropped_image_paths(event.mimeData())
+        if not paths or not event.possibleActions() & Qt.DropAction.CopyAction:
+            event.ignore()
+            return
+        overlay = not self.canvas.source.isNull()
+        if overlay and not self._can_export():
+            event.ignore()
+            return
+        position = None
+        if overlay:
+            viewport = self.canvas.viewport()
+            local = viewport.mapFromGlobal(target.mapToGlobal(event.position().toPoint()))
+            if viewport.rect().contains(local):
+                position = self.canvas.mapToScene(local)
+        added = failed = unreadable = 0
+        for path in paths:
+            try:
+                image = read_image(path) if path.is_file() else QImage()
+            except (OSError, ValueError, MemoryError):
+                image = QImage()
+            if image.isNull():
+                unreadable += 1
+                continue
+            if overlay:
+                point = position + QPointF(12 * added, 12 * added) if position is not None else None
+                success = self._insert_image(image, position=point)
+            else:
+                success = self._load(image)
+            if success:
+                added += 1
+            else:
+                failed += 1
+        if added:
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+        if unreadable or (added and failed):
+            self.statusBar().showMessage(
+                f"이미지 {added}개 추가, {failed + unreadable}개 실패. 파일 및 Linux 공유 경로를 확인하세요.", 6000)
+
     def _clipboard_image(self) -> QImage:
         image = QApplication.clipboard().image()
         if image.isNull():
@@ -809,13 +923,19 @@ class MainWindow(QMainWindow):
         image = self._clipboard_image()
         if image.isNull():
             return
+        self._insert_image(image)
+
+    def _insert_image(self, image, *, position=None) -> bool:
         if not self.history.can_add_overlay(image):
             self.statusBar().showMessage("사진을 넣을 공간이 부족합니다. 다른 이미지를 닫거나 작은 사진을 복사하세요.", 6000)
-            return
-        if self.canvas.add_image(image, opacity=self.settings.style_for("image").opacity):
+            return False
+        if self.canvas.add_image(image, opacity=self.settings.style_for("image").opacity, position=position):
             self._apply_tool_style("select")
             self._remember_tool("select")
+            self.canvas.setFocus()
             self.statusBar().showMessage("사진 추가: 드래그로 이동, 모서리로 크기 조절", 5000)
+            return True
+        return False
 
     def paste_new_image(self):
         if not self.canvas.source.isNull() and not self._can_export():

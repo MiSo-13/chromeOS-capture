@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from math import sqrt
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
-    QColor, QImage, QPainter, QPen,
+    QColor, QContextMenuEvent, QImage, QPainter, QPen,
 )
 from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QInputDialog
 
@@ -129,6 +129,7 @@ class Canvas(QGraphicsView):
     selection_changed = pyqtSignal()
     zoom_changed = pyqtSignal(float)
     operation_failed = pyqtSignal(str)
+    element_menu_requested = pyqtSignal(int, QPoint)
 
     def __init__(self):
         super().__init__()
@@ -382,14 +383,17 @@ class Canvas(QGraphicsView):
                      default=0) + 1
         self._append(self._annotation([point], str(number)))
 
-    def add_image(self, image: QImage, *, opacity: int = 100) -> bool:
+    def add_image(self, image: QImage, *, opacity: int = 100, position: QPointF | None = None) -> bool:
         if self.source.isNull() or image.isNull() or self.preview is not None or self.drag_index is not None:
             return False
         # 처음에는 자르기 영역 안에 맞춰 배치하고, 원본 사진은 그대로 보관합니다.
         bounds = QRectF(self.crop_rect)
         scale = min(1.0, bounds.width() * 0.75 / image.width(), bounds.height() * 0.75 / image.height())
         size = QPointF(image.width() * scale, image.height() * scale)
-        top_left = bounds.center() - size / 2
+        center = bounds.center() if position is None else position
+        top_left = center - size / 2
+        top_left.setX(max(bounds.left(), min(bounds.right() - size.x(), top_left.x())))
+        top_left.setY(max(bounds.top(), min(bounds.bottom() - size.y(), top_left.y())))
         source = QImage(image)
         source.setDevicePixelRatio(1)
         item = Annotation("image", (top_left, top_left + size), "#000000", 1,
@@ -418,6 +422,65 @@ class Canvas(QGraphicsView):
         updated.pop(self.selected_index)
         self.select(None)
         self._commit(updated)
+
+    def _can_edit_selected(self) -> bool:
+        return self.selected_item() is not None and self.preview is None and self.drag_index is None
+
+    def can_reorder_selected(self, operation: str) -> bool:
+        if not self._can_edit_selected():
+            return False
+        index = self.selected_index
+        return ((operation in {"forward", "front"} and index < len(self.annotations) - 1)
+                or (operation in {"backward", "back"} and index > 0))
+
+    def reorder_selected(self, operation: str) -> bool:
+        if not self.can_reorder_selected(operation):
+            return False
+        index = self.selected_index
+        target = {"forward": index + 1, "front": len(self.annotations) - 1,
+                  "backward": index - 1, "back": 0}[operation]
+        updated = self.annotations.copy()
+        updated.insert(target, updated.pop(index))
+        if not self._commit(updated):
+            return False
+        self.select(target)
+        return True
+
+    def _bounded_delta(self, item: Annotation, delta: QPointF) -> QPointF:
+        bounds = annotation_bounds(item)
+        # 이동한 요소가 이미지 밖으로 완전히 사라지지 않도록 제한합니다.
+        min_x = min(0, self.crop_rect.left() + 1 - bounds.right())
+        max_x = max(0, self.crop_rect.right() - bounds.left())
+        min_y = min(0, self.crop_rect.top() + 1 - bounds.bottom())
+        max_y = max(0, self.crop_rect.bottom() - bounds.top())
+        return QPointF(max(min_x, min(max_x, delta.x())), max(min_y, min(max_y, delta.y())))
+
+    def duplicate_selected(self) -> bool:
+        if not self._can_edit_selected():
+            return False
+        item = self.selected_item()
+        bounds = annotation_bounds(item)
+        # 가장자리에서는 반대 방향에 복제해 가급적 전체가 보이도록 합니다.
+        offset = QPointF(-10 if bounds.right() + 10 > self.crop_rect.right() + 1 else 10,
+                         -10 if bounds.bottom() + 10 > self.crop_rect.bottom() + 1 else 10)
+        delta = self._bounded_delta(item, offset)
+        duplicate = move_annotation(item, delta)
+        updated = [*self.annotations, duplicate]
+        if not self._commit(updated):
+            return False
+        self.select(len(updated) - 1)
+        return True
+
+    def move_selected(self, delta: QPointF) -> bool:
+        if not self._can_edit_selected():
+            return False
+        item = self.selected_item()
+        delta = self._bounded_delta(item, delta)
+        if delta.isNull():
+            return False
+        updated = self.annotations.copy()
+        updated[self.selected_index] = move_annotation(item, delta)
+        return self._commit(updated)
 
     def edit_text(self) -> None:
         item = self.selected_item()
@@ -450,7 +513,29 @@ class Canvas(QGraphicsView):
             self._update_highlighter_preview(True)
             event.accept()
             return
+        directions = {Qt.Key.Key_Left: QPointF(-1, 0), Qt.Key.Key_Right: QPointF(1, 0),
+                      Qt.Key.Key_Up: QPointF(0, -1), Qt.Key.Key_Down: QPointF(0, 1)}
+        modifiers = event.modifiers()
+        if (event.key() in directions and self._can_edit_selected()
+                and not modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                                     | Qt.KeyboardModifier.MetaModifier)):
+            step = 10 if modifiers & Qt.KeyboardModifier.ShiftModifier else 1
+            self.move_selected(directions[event.key()] * step)
+            event.accept()
+            return
         super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event):
+        if self.preview is not None or self.drag_index is not None:
+            event.ignore()
+            return
+        index = (self.selected_index if event.reason() == QContextMenuEvent.Reason.Keyboard
+                 else self._hit(self.mapToScene(event.pos())))
+        if index is None:
+            event.ignore()
+            return
+        self.element_menu_requested.emit(index, event.globalPos())
+        event.accept()
 
     def keyReleaseEvent(self, event):
         if event.key() == Qt.Key.Key_Shift and self._highlighter_points:
@@ -499,13 +584,7 @@ class Canvas(QGraphicsView):
                 self.preview = resize_annotation(item, self._point(event))
             else:
                 delta = raw - self.drag_origin
-                bounds = annotation_bounds(item)
-                # 객체 전체가 이미지 밖으로 사라지지 않도록 이동 범위를 제한합니다.
-                delta.setX(max(self.crop_rect.left() + 1 - bounds.right(),
-                               min(self.crop_rect.right() - bounds.left(), delta.x())))
-                delta.setY(max(self.crop_rect.top() + 1 - bounds.bottom(),
-                               min(self.crop_rect.bottom() - bounds.top(), delta.y())))
-                self.preview = move_annotation(item, delta)
+                self.preview = move_annotation(item, self._bounded_delta(item, delta))
             self.layer.update()
             event.accept()
             return
