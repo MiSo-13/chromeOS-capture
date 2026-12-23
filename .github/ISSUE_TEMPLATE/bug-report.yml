@@ -1,0 +1,42 @@
+name: 오류 제보 / Bug report
+description: 사용 중 발생한 오류를 알려주세요. / Report a problem.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 프로그램 버전 / App version
+      placeholder: v0.1.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 실행 환경 / Environment
+      description: ChromeOS 버전 및 CPU(AMD64/ARM64) / ChromeOS version and CPU (AMD64/ARM64)
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: 오류 내용 / What happened?
+      description: 어떤 문제가 발생했나요? / Describe the problem and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 스크린샷 및 추가 정보 / Screenshots and details
+      description: 첨부 전에 개인정보와 민감한 정보를 가려주세요. / Remove sensitive information before attaching files or logs.
+    validations:
+      required: false

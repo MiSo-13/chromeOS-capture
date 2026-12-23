@@ -4,6 +4,8 @@ A free, open-source screenshot editor for Chromebooks. Edit, annotate and copy s
 
 [Download](https://github.com/MiSo-13/chromeOS-capture/releases) · [한국어](README.md)
 
+![Screenshot editor with highlights, shapes, arrows, numbers and check marks](docs/images/editor.png)
+
 ## Install or update
 
 1. Enable the Linux development environment in ChromeOS settings.
